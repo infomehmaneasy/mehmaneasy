@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import {
   getAuthenticatedSupabaseUser,
+  getSupabaseAuthUnavailableResponse,
   getSupabaseForRequest,
 } from "@/lib/supabaseServer";
 import { toPropertyUpdate, toPublicProperty } from "@/lib/propertyData";
@@ -23,7 +24,7 @@ function withPrivateData(property, privateData) {
 export async function GET(req, { params }) {
   try {
     const supabase = getSupabaseForRequest(req);
-    const user = await getAuthenticatedSupabaseUser(req, supabase);
+    const user = await getAuthenticatedSupabaseUser(req);
     const { data: property, error } = await supabase
       .from("properties")
       .select("*")
@@ -57,6 +58,8 @@ export async function GET(req, { params }) {
     return NextResponse.json({ property: toPublicProperty(property) });
   } catch (error) {
     console.error("Error fetching Supabase property:", error);
+    const authUnavailable = getSupabaseAuthUnavailableResponse(error);
+    if (authUnavailable) return authUnavailable;
     return NextResponse.json({ error: "Failed to load property details." }, { status: 500 });
   }
 }
@@ -64,7 +67,7 @@ export async function GET(req, { params }) {
 export async function PUT(req, { params }) {
   try {
     const supabase = getSupabaseForRequest(req);
-    const user = await getAuthenticatedSupabaseUser(req, supabase);
+    const user = await getAuthenticatedSupabaseUser(req);
     if (!user) return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
 
     const { data: privateData, error: privateError } = await supabase
@@ -157,12 +160,15 @@ export async function PUT(req, { params }) {
       property: withPrivateData(updatedProperty, updatedPrivateData),
     });
   } catch (error) {
+    const authUnavailable = getSupabaseAuthUnavailableResponse(error);
+    if (authUnavailable) return authUnavailable;
     if (
       error.message?.includes("latitude") ||
       error.message?.includes("longitude") ||
       error.message?.includes("exact map location") ||
       error.message?.includes("Tourism license ID") ||
-      error.message === "Invalid listing status."
+      error.message?.startsWith("Invalid ") ||
+      error.message.includes("Discounts must")
     ) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }
@@ -174,7 +180,7 @@ export async function PUT(req, { params }) {
 export async function DELETE(req, { params }) {
   try {
     const supabase = getSupabaseForRequest(req);
-    const user = await getAuthenticatedSupabaseUser(req, supabase);
+    const user = await getAuthenticatedSupabaseUser(req);
     if (!user) return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
 
     const { data: property, error } = await supabase
@@ -188,6 +194,8 @@ export async function DELETE(req, { params }) {
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error("Error deleting Supabase property:", error);
+    const authUnavailable = getSupabaseAuthUnavailableResponse(error);
+    if (authUnavailable) return authUnavailable;
     return NextResponse.json({ error: "Failed to delete property." }, { status: 500 });
   }
 }

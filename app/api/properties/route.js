@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import {
   getAuthenticatedSupabaseUser,
+  getSupabaseAuthUnavailableResponse,
   getSupabaseForRequest,
 } from "@/lib/supabaseServer";
 import { escapeLike, toPropertyUpdate, toPublicProperty } from "@/lib/propertyData";
@@ -36,7 +37,7 @@ export async function GET(req) {
     let user = null;
 
     if (ownerUid) {
-      user = await getAuthenticatedSupabaseUser(req, supabase);
+      user = await getAuthenticatedSupabaseUser(req);
       if (!user || user.id !== ownerUid) {
         return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
       }
@@ -85,7 +86,7 @@ export async function GET(req) {
     if (ownerUid) {
       const { data: privateListings, error: privateError } = await supabase
         .from("property_private")
-        .select("propertyId,ownerUid,ownerEmail,address,pincode,latitude,longitude")
+        .select("propertyId,ownerUid,ownerEmail,address,pincode,latitude,longitude,tourismLicenseId")
         .eq("ownerUid", user.id);
       if (privateError) throw privateError;
       ownerPrivateListings = privateListings || [];
@@ -140,6 +141,8 @@ export async function GET(req) {
     return NextResponse.json({ properties });
   } catch (error) {
     console.error("Error fetching Supabase properties:", error);
+    const authUnavailable = getSupabaseAuthUnavailableResponse(error);
+    if (authUnavailable) return authUnavailable;
     if (error.code === "PGRST205" || error.code === "42P01") {
       return NextResponse.json(
         {
@@ -157,7 +160,7 @@ export async function GET(req) {
 export async function POST(req) {
   try {
     const supabase = getSupabaseForRequest(req);
-    const user = await getAuthenticatedSupabaseUser(req, supabase);
+    const user = await getAuthenticatedSupabaseUser(req);
     if (!user) return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
 
     const { data: profile, error: profileError } = await supabase
@@ -235,19 +238,106 @@ export async function POST(req) {
     delete publicData.lat;
     delete publicData.lng;
 
+    const listingFields = Object.fromEntries(
+      [
+        "weekendPrice", "minimumNights", "beds", "sleepingRooms", "areaLabel", "state",
+        "propertyKind", "checkInTime", "checkOutTime", "extraGuestPricing",
+        "discounts", "houseRules", "safetyRules", "cancellationPolicy", "cleaningFee",
+      ].filter((field) => Object.hasOwn(publicData, field)).map((field) => [field, publicData[field]])
+    );
+    {
+      const { error: schemaError } = await supabase
+        .from("properties")
+        .select([...Object.keys(listingFields), "shareExactLocation", "mapLatitude", "mapLongitude"].join(","))
+        .limit(0);
+      if (schemaError?.code === "PGRST205" || schemaError?.code === "42P01") {
+        return NextResponse.json(
+          {
+            error:
+              "The stay database is not initialized. Apply supabase/migrations/202610190001_marketplace.sql in your Supabase project, then retry.",
+            setupRequired: true,
+          },
+          { status: 503 }
+        );
+      }
+      if (schemaError?.code === "PGRST204" || schemaError?.code === "42703") {
+        const migration = /shareExactLocation|mapLatitude|mapLongitude/i.test(schemaError.message)
+          ? "202610230001_public_property_map_pins.sql"
+          : "202611260002_listing_workspace.sql";
+        return NextResponse.json(
+          {
+            error: `The listing database is missing required fields. Apply supabase/migrations/${migration} in your Supabase project, then retry.`,
+            setupRequired: true,
+          },
+          { status: 503 }
+        );
+      }
+      if (schemaError) throw schemaError;
+
+      const { error: privateSchemaError } = await supabase
+        .from("property_private")
+        .select("tourismLicenseId")
+        .limit(0);
+      if (privateSchemaError?.code === "PGRST205" || privateSchemaError?.code === "42P01") {
+        return NextResponse.json(
+          {
+            error:
+              "The private listing database is not initialized. Apply supabase/migrations/202610190001_marketplace.sql in your Supabase project, then retry.",
+            setupRequired: true,
+          },
+          { status: 503 }
+        );
+      }
+      if (privateSchemaError?.code === "PGRST204" || privateSchemaError?.code === "42703") {
+        return NextResponse.json(
+          {
+            error:
+              "The listing database is missing tourism-license fields. Apply supabase/migrations/202610240001_host_licenses_experiences_booking_authority.sql in your Supabase project, then retry.",
+            setupRequired: true,
+          },
+          { status: 503 }
+        );
+      }
+      if (privateSchemaError) throw privateSchemaError;
+    }
+
     const { data: property, error } = await supabase.rpc("create_host_property", {
       property_data: publicData,
       private_data: privateData,
     });
     if (error) throw error;
-    return NextResponse.json({ success: true, property }, { status: 201 });
+    let savedProperty = property;
+    if (property?.id && Object.keys(listingFields).length) {
+      const { data: updatedProperty, error: updateError } = await supabase
+        .from("properties")
+        .update(listingFields)
+        .eq("id", property.id)
+        .select("*")
+        .maybeSingle();
+      if (updateError) throw updateError;
+      savedProperty = updatedProperty || property;
+    }
+    return NextResponse.json({ success: true, property: savedProperty }, { status: 201 });
   } catch (error) {
+    const authUnavailable = getSupabaseAuthUnavailableResponse(error);
+    if (authUnavailable) return authUnavailable;
+    if (["PGRST202", "42883"].includes(error.code)) {
+      return NextResponse.json(
+        {
+          error:
+            "The host listing database functions are not initialized. Apply the Supabase migrations in order, then retry.",
+          setupRequired: true,
+        },
+        { status: 503 }
+      );
+    }
     if (
       error.message?.includes("latitude") ||
       error.message?.includes("longitude") ||
       error.message?.includes("exact map location") ||
       error.message?.includes("Tourism license ID") ||
-      error.message === "Invalid listing status."
+      error.message?.startsWith("Invalid ") ||
+      error.message?.includes("Discounts must")
     ) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }

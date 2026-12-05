@@ -2,10 +2,11 @@
 
 import { motion, AnimatePresence } from "framer-motion";
 import { useEffect, useState } from "react";
+import { Luggage } from "lucide-react";
 
 const letters = "Mehmaan".split("");
 
-export default function LoadingScreen({ onDone, minDuration = 600 }) {
+export default function LoadingScreen({ onDone, minDuration = 3000 }) {
   const [visible, setVisible] = useState(true);
 
   useEffect(() => {
@@ -26,21 +27,16 @@ export default function LoadingScreen({ onDone, minDuration = 600 }) {
         >
           <div className="absolute inset-0 bg-grain bg-[length:22px_22px]" />
 
-          {/* Luggage tag */}
-          <motion.div
-            initial={{ y: -40, opacity: 0, rotate: -8 }}
-            animate={{ y: 0, opacity: 1, rotate: 0 }}
-            transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
-            className="relative z-10 mb-8"
-          >
-            <div className="animate-tag-swing">
-              <div className="w-24 h-1 mx-auto bg-gold/60" style={{ clipPath: "polygon(48% 0, 52% 0, 100% 100%, 0 100%)" }} />
-              <div className="relative w-28 h-20 rounded-lg border-2 border-gold bg-ink-panel shadow-ticket flex items-center justify-center">
-                <div className="absolute -top-2 left-1/2 -translate-x-1/2 w-4 h-4 rounded-full border-2 border-gold bg-ink" />
-                <span className="font-script text-3xl text-gold-soft">Me</span>
-              </div>
-            </div>
-          </motion.div>
+          <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-[calc(50%-92px)] z-10 h-16 overflow-hidden">
+            <motion.div
+              initial={{ x: "-96px", opacity: 0, rotate: -8 }}
+              animate={{ x: "calc(50vw + 96px)", opacity: [0, 1, 1, 1, 0], rotate: [-8, 4, 0, 0, 8] }}
+              transition={{ duration: 2.25, delay: 0.15, times: [0, 0.12, 0.45, 0.78, 1], ease: "easeInOut" }}
+              className="absolute top-0 text-gold"
+            >
+              <Luggage size={54} strokeWidth={1.6} />
+            </motion.div>
+          </div>
 
           <div className="relative z-10 flex text-4xl md:text-5xl font-display font-800 tracking-tight">
             {letters.map((l, i) => (
@@ -68,7 +64,7 @@ export default function LoadingScreen({ onDone, minDuration = 600 }) {
             className="relative z-10 mt-3 text-sm tracking-[0.3em] uppercase text-cream/50"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            transition={{ delay: 1.0, duration: 0.5 }}
+            transition={{ delay: 0.7, duration: 0.5 }}
           >
             Your next address, boarding now
           </motion.p>
@@ -77,13 +73,13 @@ export default function LoadingScreen({ onDone, minDuration = 600 }) {
             className="relative z-10 mt-8 h-[2px] w-40 bg-ink-line overflow-hidden rounded-full"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            transition={{ delay: 1.1 }}
+            transition={{ delay: 0.2 }}
           >
             <motion.div
               className="h-full bg-gold"
               initial={{ x: "-100%" }}
               animate={{ x: "100%" }}
-              transition={{ duration: 1.1, repeat: Infinity, ease: "easeInOut", delay: 1.1 }}
+              transition={{ duration: 0.9, repeat: Infinity, ease: "easeInOut", delay: 0.2 }}
             />
           </motion.div>
         </motion.div>

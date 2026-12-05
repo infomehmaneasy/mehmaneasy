@@ -103,7 +103,7 @@ export default function AboutPage() {
                 key={number}
                 initial={{ opacity: 0, y: 20 }}
                 whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.2 }}
+                viewport={{ once: true, amount: 0.05 }}
                 transition={{ duration: 0.55, delay: index * 0.08 }}
                 whileHover={{ y: -4 }}
                 className="rounded-[24px] border border-[#e8e7e1] bg-white p-7 transition-shadow hover:shadow-[0_14px_35px_rgba(32,45,37,0.08)]"

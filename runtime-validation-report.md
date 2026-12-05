@@ -1,0 +1,103 @@
+# Runtime Validation Report
+
+**Generated**: 2026-12-02T00:48:14+05:30
+**Target**: `/Users/madhavpathak/Desktop/multi project folder/mehmaan-easy`
+
+## Summary
+
+| Step | Status | Exit Code | Details |
+|---|---|---:|---|
+| Production startup | PASS | n/a | `npm run start -- --port 3001`; Next.js ready in 362 ms |
+| Production build | PASS | 0 | `npm run build`, including the host payout and booking-notification routes |
+| Payout schema migration | PASS | n/a | Applied in the matching Supabase SQL Editor project; tables, RPCs, RLS, trigger, and RPC grants verified read-only |
+| HTTP/API smoke | PARTIAL | 0 | Public pages returned 200; bookings/host payouts returned 401 unauthenticated; admin payouts returned 403 unauthenticated |
+| Browser E2E | UNVERIFIED | 1 | Playwright browser installation failed while downloading Chromium headless shell |
+
+**Overall**: NEEDS_SIGNOFF — authenticated UI journeys and write/read-back flows were not exercised.
+
+## Current Implementation Update — 2026-12-02
+
+- The local code now includes a manual UPI deposit flow: guests pay the displayed 70% amount to the admin, submit a UPI transaction reference, and wait for admin verification. The UPI return or guest report is never treated as proof of payment.
+- Admin review, correction requests, manual refund recording, host approval gating, participant email notifications, and removal of guest phone access for hosts are implemented locally.
+- The full 13-file migration chain, including `supabase/migrations/202612020002_manual_booking_payment_review.sql`, is not yet applied to production or staging. The user explicitly approved applying the complete chain to `mehmaneasy-staging` only.
+- An isolated `mehmaneasy-staging` project has now been created in the existing Free organization. The dashboard reports it Healthy, Free/Nano, in South Asia (Mumbai), with no migrations yet. Production was not changed.
+- The loaded local `.env.local` Supabase URL points to the production project, not `mehmaneasy-staging`. No authenticated/write tests have been run with it; do not use this configuration for staging tests or overwrite its production credentials.
+- Added an isolated local launcher, `npm run dev:staging`, with an ignored `.env.staging.local`. It validates the exact staging project URL and refuses to start without staging publishable/service-role keys. Gmail SMTP remains disabled unless `STAGING_ALLOW_EMAILS=true` and both Gmail values are supplied in that ignored file. The user added staging keys and test-only Gmail values privately; no values were read into logs or committed.
+- To free the Free-plan slot, the user paused `keshavguptamakeover`. Supabase's pause screen said it can be resumed until 2028-01-06; after that it will not be resumable, though data will remain downloadable. The app using that project is unavailable while it is paused.
+- `npm run build` passed after these local changes. No authenticated database or email delivery tests were run.
+- A fresh `npm run build` passed after adding the staging launcher. Its guard and JavaScript syntax were checked. With staging keys present, `npm run dev:staging -- --check` passes, and `.env.staging.local` is git-ignored.
+- The isolated staging server is running at `http://localhost:3001` (port 3000 was already in use). Smoke checks returned 200 for `/`, 401 for unauthenticated booking and host-payout routes, and 403 for unauthenticated admin payouts. `/api/properties` reports the missing base marketplace migration; `/api/experiences` is unavailable until the schema chain is applied.
+- Vercel Production has the `GMAIL_EMAIL` and `GMAIL_APP_PASSWORD` secret variables saved, and a production redeployment was reported Ready. The user confirmed the exposed Gmail App Password was revoked and replaced. SMTP delivery is still unverified.
+- Local changes are not necessarily part of the production deployment. Do not deploy the code or apply its migration to production.
+
+## Test Assets and Strategy
+
+- No test files, Playwright config, or `test` script were present in the repository.
+- No approved testing strategy was available.
+- The production Supabase project is shared application data; no booking, listing, enquiry, or admin mutation was created for testing.
+- No test files were added because no isolated test account/database or cleanup strategy was available for safe persistence tests.
+
+## Environment
+
+- Node.js: available, `v26.10.0`.
+- Docker CLI: present, but daemon unavailable. `docker info` reported: `failed to connect to the docker API at unix:///Users/madhavpathak/.docker/run/docker.sock; check if the path is correct and if the daemon is running: dial unix /Users/madhavpathak/.docker/run/docker.sock: connect: no such file or directory`.
+- Playwright: `npx --yes playwright install --with-deps chromium` exited 1. The Chrome binary downloaded, but downloading Chrome Headless Shell repeatedly failed with `connect ECONNREFUSED 150.171.110.81:443`.
+- Supabase signing keys: the configured JWKS endpoint returned HTTP 200 with one ES256 key on all three read-only probes.
+- Email credentials: variable names are configured locally and as Vercel Production secrets; delivery was not tested to avoid sending test messages to real recipients.
+- Local test target: `.env.local` resolves to the production Supabase host and must not be used for writes. `npm run dev:staging` loads the separate staging file and is ready for authenticated tests after migrations are applied.
+- Database tooling: no local `psql` client or `SUPABASE_DB_URL` is configured. The payout migration was applied through the Supabase SQL Editor to the project matching the app configuration, then verified with read-only schema, RLS, trigger, and function-permission checks. The new manual-payment migration has not been applied.
+
+## Host Payout and Booking Notification Changes
+
+- Added host payout-account onboarding for account holder, bank, account number, IFSC, account type, and optional UPI ID. The host sees only a masked account number in the app.
+- Added admin-only account review and a manual payout ledger. Payout records require a completed booking, verified host bank details, a reference proving funds were received, and an admin confirmation. Marking a transfer paid requires a bank transfer reference/UTR.
+- The database migration prevents payouts exceeding the remaining booking value, blocks account changes while a transfer is pending, and keeps payout rows readable only by the relevant host or an admin.
+- Booking creation now sends separate guest, host, and admin notifications. Hosts receive guest details except the phone number; admins receive all booking contact details. Confirmation email is sent to the guest only after host approval.
+- Manual UPI payment claims are validated against the server-calculated deposit; only an admin can verify or record a refund, and the host cannot approve before verification. Email failures do not undo saved booking or payment state.
+- No payment gateway or automatic transfer is implemented. The payment migration and these workflow changes remain local until safely applied and tested.
+- The migration, `supabase/migrations/202612020001_host_payouts.sql`, was applied to the configured Supabase project. Verification confirmed 13 payout-account columns, 14 payout columns, the account-review trigger, and that only authenticated callers (not `anon`) can execute the payout-creation and mark-paid RPCs. Existing migration history remains a reason not to use `supabase db push` without a deliberate migration-history review.
+
+## Read-only HTTP Evidence
+
+- `GET /`, `/properties`, `/experiences`, `/login`, `/dashboard`, `/post`, and `/admin`: HTTP 200.
+- `GET /api/properties`, `GET /api/properties/[id]`, and `GET /api/experiences`: HTTP 200.
+- `GET /api/calendar/[propertyId]`: HTTP 200; response had `text/calendar`, `BEGIN:VCALENDAR` and `END:VCALENDAR` (0 events for the sampled public listing).
+- Unauthenticated `/api/auth/profile`: HTTP 401.
+- Unauthenticated `/api/bookings`: HTTP 401.
+- Unauthenticated `/api/host/calendar` with a property ID: HTTP 401.
+- Unauthenticated and invalid-token `/api/admin/calendar`: HTTP 403.
+- Invalid-token `/api/bookings`: HTTP 401.
+- `/api/admin/calendar` and the admin HTML/theme selectors were verified to build; authorized admin data loading was not exercised.
+
+## Coverage Gaps
+
+- A valid signed-in host/admin browser session was not available to the HTTP smoke checks; the new local JWT/JWKS verification path therefore remains unverified end-to-end.
+- Browser rendering, theme appearance, tab interactions, uploads, review actions, booking decisions, calendar sync mutations, and database write/read-back behavior were not exercised.
+- Authenticated payout onboarding, admin account review, payout creation/transfer recording, and real booking email delivery remain unverified. Run these against `mehmaneasy-staging` with dedicated guest, host, and admin accounts after applying the migration.
+- Production SMTP delivery, verified Gmail credential rotation, and SPF/DKIM/DMARC alignment remain unverified. Do not copy credentials into chat or source control. Avoid promising that messages will never be classified as spam.
+- Payment gateway credentials, provider webhook configuration, settlement rules, refunds, and any automated payout behavior remain out of scope until the provider is selected and its contract is available.
+- Docker-backed integration was unavailable because the Docker daemon was not running. No booking, listing, or payout test records were written to the shared Supabase project; the schema migration was the only intentional database change.
+- The ICS smoke check validated an empty feed; event escaping and populated-feed behavior were not validated against live booking data.
+
+## Verdict
+
+```text
+environment:
+  docker: UNAVAILABLE — docker info could not connect to /Users/madhavpathak/.docker/run/docker.sock
+  node: AVAILABLE — v26.10.0
+  playwright: UNAVAILABLE — install exit_code: 1; Chrome Headless Shell download failed with ECONNREFUSED 150.171.110.81:443
+  infra-tier: FALLBACK — read-only requests used the configured Supabase project; no isolated database available
+  browser-tier: FALLBACK(HTTP smoke) — no browser rendering verified
+startup: PASS — npm run start -- --port 3001; Next.js ready in 351 ms
+integration: PARTIAL — exit_code: 0; read-only HTTP/API checks passed; no persistence writes/read-back
+e2e: UNVERIFIED — exit_code: 1; authenticated and visual journeys not run; migration applied but payout/booking persistence flows not exercised
+overall: NEEDS_SIGNOFF — apply the migration to staging, create dedicated test accounts, and run authenticated journeys; verify SMTP delivery
+```
+
+## Follow-up — 2026-12-02 15:00 IST
+
+- The active Supabase SQL Editor showed `mehmaneasy-staging` (project ref `oewyxbkcievhbfdpgrem`). No migration was run during this follow-up; migration 1 is recorded as previously applied, and migrations 2–13 remain pending.
+- Repeated UI input interruptions and unverified text entry left the current unsaved SQL query incomplete. Do not run that query; restore it from the checked-in migration source before execution.
+- The read-only Supabase CLI migration-history check targeted the staging ref but failed because this network does not support the project's IPv6 database endpoint. No remote migration history was retrieved and no database changes were made by the CLI.
+- This report also contains an earlier statement that the host payout migration was applied to the “configured Supabase project,” while `.env.local` points to production and other notes say production was not changed. The target of that payout migration must be reconciled before further database changes; do not infer that it was applied to staging.
+- Authenticated booking, payment review, payouts, notifications, calendar sync, and listing-upload workflows remain untested.

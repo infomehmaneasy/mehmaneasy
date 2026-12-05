@@ -27,13 +27,17 @@ The application uses the public Supabase publishable key together with Postgres 
    - [`supabase/migrations/202610240001_host_licenses_experiences_booking_authority.sql`](./supabase/migrations/202610240001_host_licenses_experiences_booking_authority.sql) adds private tourism-license IDs, admin-managed experiences, and host/guest-only booking actions.
    - [`supabase/migrations/202610240002_classic_stay_tier.sql`](./supabase/migrations/202610240002_classic_stay_tier.sql) renames the Gold collection to Classic.
    - [`supabase/migrations/202610240003_public_map_and_discovery_media.sql`](./supabase/migrations/202610240003_public_map_and_discovery_media.sql) backfills available public pins, sends active listings without coordinates back for host updates, and enables admin-managed collection and destination cover images.
+   - [`supabase/migrations/202611260001_calendar_sync.sql`](./supabase/migrations/202611260001_calendar_sync.sql) adds host calendar connections and blocks booking requests that overlap imported calendar events.
+   - [`supabase/migrations/202611260002_listing_workspace.sql`](./supabase/migrations/202611260002_listing_workspace.sql) adds listing pricing, availability, stay rules, and booking-price calculations.
+   - [`supabase/migrations/202612020001_host_payouts.sql`](./supabase/migrations/202612020001_host_payouts.sql) adds host payout-account review and manually recorded payouts and transfers.
+   - [`supabase/migrations/202612020002_manual_booking_payment_review.sql`](./supabase/migrations/202612020002_manual_booking_payment_review.sql) adds UPI payment reports, admin review/refund records, and the host-approval payment gate.
 2. In **Authentication → URL Configuration**, set the Site URL to `https://mehmaneasy-three.vercel.app` and add `http://localhost:3000/**` and `https://mehmaneasy-three.vercel.app/**` to the redirect allowlist. Google OAuth returns to `/auth/callback`.
 3. In **Authentication → Sign In / Providers**, keep Email enabled and turn **Confirm email** off for this test phase. This lets email/password sign-up create a usable session immediately; it does not prove mailbox ownership. Configure Google with a Google Cloud **Web application** OAuth client. Add Supabase's Google callback URL as an authorized redirect URI in Google Cloud, then put the client ID and client secret into Supabase's Google provider settings. Never add the client secret to `.env.local`, frontend code, or a `NEXT_PUBLIC_*` variable. The current Google consent screen is in **Testing**; only listed test users can use Google sign-in until the app is published and any required verification is completed.
 4. Copy `.env.local.example` to `.env.local` if you do not already have one. Set:
    - `NEXT_PUBLIC_SUPABASE_URL`
    - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
    - `SUPPORT_EMAIL` (optional; defaults to `info.mehmaneasy@gmail.com` for the support queue)
-   - `GMAIL_EMAIL` and `GMAIL_APP_PASSWORD` if support-question email notifications are desired
+   - `GMAIL_EMAIL`, `GMAIL_OAUTH_CLIENT_ID`, `GMAIL_OAUTH_CLIENT_SECRET`, and `GMAIL_OAUTH_REFRESH_TOKEN` for Gmail API notifications
    - `MAINTENANCE_ADMIN_EMAIL` and `MAINTENANCE_ADMIN_PASSWORD` for the separate developer-only maintenance controls
    - `MAINTENANCE_SESSION_SECRET` to a randomly generated secret of at least 32 characters (for example, `openssl rand -base64 48`)
    - `SUPABASE_SERVICE_ROLE_KEY` as a server-only variable so the developer controls can update site availability without changing the normal admin account
@@ -42,9 +46,9 @@ The application uses the public Supabase publishable key together with Postgres 
    Configure the same four maintenance variables in the production host's server environment. Never use a `NEXT_PUBLIC_` prefix for them, expose them to browser code, or commit their values. Rotate the maintenance password shared in the conversation before setting the server value. Developer maintenance sign-in is independent of Supabase customer/admin authentication and uses an HTTP-only, signed session cookie.
 5. The migrations create the tables, RLS policies, role/verification functions, and the Storage bucket/policies. They contain no service-role key.
 6. Sign in to the admin account using Google. The exact `info.mehmaneasy@gmail.com` account receives `admin` only when Supabase confirms its Google identity; password-only sign-up cannot claim the admin role.
-7. SMTP is not needed for email/password sign-up while **Confirm email** is off. The project's `GMAIL_EMAIL` and `GMAIL_APP_PASSWORD` variables are for app-side support email and do not configure Supabase Auth's SMTP sender.
+7. SMTP is not needed for email/password sign-up while **Confirm email** is off. The Gmail OAuth variables are for app-side notifications only; they do not configure Supabase Auth's email sender.
 
-Guest questions are saved to Supabase and appear in the admin support queue even when email notifications are not configured. Configure `GMAIL_EMAIL` and `GMAIL_APP_PASSWORD` to send support email notifications.
+Guest questions are saved to Supabase and appear in the admin support queue even when email notifications are not configured. Gmail API notifications use a Google OAuth refresh token with the `https://www.googleapis.com/auth/gmail.send` scope. Enable the Gmail API, grant that scope for the sender account, and store all OAuth values in server-only secrets. In Google's external OAuth consent screen testing mode, refresh tokens expire after seven days; production use requires the OAuth app to be published and any required Google verification completed. Email delivery and inbox placement cannot be guaranteed.
 The Tawk.to widget delivers live chats to the account's Tawk.to inbox; add the admin/team as agents in Tawk.to to receive and reply to those chats. This widget identifier is public embed configuration, not an API secret.
 
 ## Local development
@@ -53,6 +57,8 @@ The Tawk.to widget delivers live chats to the account's Tawk.to inbox; add the a
 npm install
 npm run dev
 ```
+
+For isolated staging work, configure `.env.staging.local` and run `npm run dev:staging`; it targets the staging Supabase project and uses port 3010 for the local OAuth callback.
 
 Production build:
 
@@ -67,17 +73,20 @@ npm run start
 2. Submit a stay with at least three photos.
 3. An administrator signs in and opens `/admin` to approve or reject the listing with review notes.
 4. Only approved and active stays are shown in public discovery.
-5. A verified guest requests a future stay on a nightly-priced listing. This creates a request; it does not block availability or charge the guest.
-6. The host reviews requests in `/dashboard` and can confirm or decline. Confirmation checks for overlapping confirmed stays atomically. The admin booking view in `/admin` is read-only; changes are allowed only for the actual guest or host on that booking.
-7. Confirmed booking details, including the private address and participant contact information, become visible only to the guest, host, and admins. Guests can cancel before check-in; hosts/admins can mark a past stay complete.
-8. The booking record displays the intended 70/30 split as a planning estimate, but payment status remains `not_collected`. Taxes and platform fees are not included. Money is arranged directly by the parties; the platform does not process payments.
+5. A verified guest requests a future stay on a nightly-priced listing. The server calculates the booking total and its 70/30 split; a request does not reserve the dates until the host confirms it.
+6. The guest pays the 70% deposit manually to the admin using the displayed UPI ID and amount. The UPI link may open a payment app, but the guest may need to enter the amount manually. They return to the site and submit the transaction reference; this report is not proof of payment.
+7. An admin checks the receiving account and verifies or requests a correction to the payment report. Only after verification can the host confirm or decline the request. The remaining 30% is due at check-in; the site does not collect or transfer money automatically.
+8. Hosts receive booking details except the guest's mobile number. Admins can view the full guest contact details. Private property addresses and participant contact details are available only to the relevant booking participants and admins according to the booking state.
+9. When server-side Gmail API OAuth is configured, booking creation, payment review, and booking decisions send role-specific notifications. The guest receives a confirmation email only after the host confirms. Email delivery and inbox placement depend on provider configuration and cannot be guaranteed.
+10. Hosts can submit payout bank details for admin verification. Admins record received funds and external bank transfers manually. Hosts can import external calendar feeds; the site also provides a public availability calendar feed.
 
 Public property data does not contain the full address, postal code, host email, or exact coordinates. Those fields live in `property_private` and are available only to the owner and admins. Editing listing details sends the stay back for review.
 Hosts can optionally store a tourism license ID, visible only to the listing owner and admins. Hosts must place an exact pin that appears on the public stay map; the full street address remains private. Admins assign the Easy, Royal, or Classic collection when approving a property. In the **Home page images** tab at `/admin`, admins can upload collection and destination images from desktop or mobile, paste image URLs, add destinations, rename or delete existing destinations, and save changes. The home page reads the saved destination list dynamically. Admins can also publish experience listings there. The separate developer can open the restricted availability controls by selecting the footer tagline, then enable maintenance mode with a visitor-facing message or turn it off. Maintenance mode keeps public browsing available and blocks only login and sign-up attempts; the entered message is shown on those authentication flows. The footer control asks for the developer credentials each time it is opened.
 
 ## Current limits and migration notes
 
-- Gateway checkout, tax/platform-fee calculation, invoices, refunds, payouts, external calendar sync, reviews, and automated booking emails/SMS/WhatsApp are not implemented. Booking requests and manual host confirmations are available for client testing, but they are not paid reservations and the site must not be treated as collecting money.
+- There is no card or net-banking payment gateway, automatic settlement, or automatic host payout. UPI deposits and host bank transfers are handled manually and require admin verification/recording. Taxes and platform fees are not included in the booking total.
+- Calendar import and the public calendar feed are implemented, but provider-specific sync behavior still needs authenticated staging verification. Booking emails depend on server-side Gmail API OAuth configuration; delivery and spam classification are not guaranteed. SMS, WhatsApp, and reviews are not implemented.
 - Google sign-in is restricted to the OAuth consent screen's listed test users while its publishing status is **Testing**. Add each tester's email there or complete Google's app/domain verification before opening Google sign-in to all users.
 - Legacy Firebase/MongoDB accounts and property data have **not** been migrated. Existing users must create/confirm a Supabase account. Existing property data needs a deliberate export/import after its source database is reachable; do not assume the old MongoDB listings are present in Supabase.
 - Disabling email confirmation makes account creation simpler for testing but does not verify mailbox ownership. Re-enable it before production if email ownership is a trust requirement, and use a transactional email provider with a domain you control.

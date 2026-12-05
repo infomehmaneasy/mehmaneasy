@@ -192,12 +192,12 @@ export default function HomePage() {
               </span>
             </div>
           </div>
-          <div className="relative min-h-[260px] overflow-hidden rounded-l-[130px] sm:min-h-[360px] sm:rounded-l-[180px] md:min-h-0 md:rounded-l-[190px]">
+          <div className="relative min-h-[380px] overflow-hidden rounded-l-[84px] sm:min-h-[480px] sm:rounded-l-[120px] md:min-h-[540px] md:rounded-l-[150px] lg:min-h-[570px] lg:rounded-l-[190px]">
             <img
-              src="https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=2000&q=90"
-              alt="A tropical villa with a sunlit pool"
+              src="/hero-villa.jpg"
+              alt="A warm villa terrace overlooking the coast at sunset"
               fetchPriority="high"
-              className="absolute inset-0 h-full w-full object-cover"
+              className="absolute inset-0 h-full w-full object-cover object-[62%_58%]"
             />
             <div className="absolute inset-0 bg-gradient-to-t from-[#102f2c]/25 to-transparent" />
             <span className="absolute bottom-5 right-5 rounded-full border border-white/45 bg-white/15 px-4 py-2 text-[10px] font-medium tracking-wide text-white backdrop-blur-sm">
