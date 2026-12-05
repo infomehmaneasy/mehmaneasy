@@ -10,3 +10,4 @@ firebase-debug.log
 sa.json
 .vercel
 .env*
+supabase/.temp/
