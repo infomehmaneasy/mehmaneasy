@@ -2,6 +2,7 @@
 
 **Generated**: 2026-12-02T00:48:14+05:30
 **Target**: `/Users/madhavpathak/Desktop/multi project folder/mehmaan-easy`
+**Latest status update**: 2026-12-05
 
 ## Summary
 
@@ -101,3 +102,19 @@ overall: NEEDS_SIGNOFF — apply the migration to staging, create dedicated test
 - The read-only Supabase CLI migration-history check targeted the staging ref but failed because this network does not support the project's IPv6 database endpoint. No remote migration history was retrieved and no database changes were made by the CLI.
 - This report also contains an earlier statement that the host payout migration was applied to the “configured Supabase project,” while `.env.local` points to production and other notes say production was not changed. The target of that payout migration must be reconciled before further database changes; do not infer that it was applied to staging.
 - Authenticated booking, payment review, payouts, notifications, calendar sync, and listing-upload workflows remain untested.
+
+## Follow-up — 2026-12-05
+
+- `npm run build` passed on the current release candidate. Read-only production smoke checks returned HTTP 200 for `/`, `/properties`, `/experiences`, `/login`, and `/about`.
+- Three consecutive read-only auth settings probes for production and staging returned HTTP 200 and reported Google enabled. Separate auth health probes returned HTTP 401 without credentials; those responses confirm reachability, not authenticated behavior.
+- The staging migration ledger contains 15 migrations through `202612040002`. Read-only catalog checks confirm the payment-review table exists, the legacy `bookings_check1` constraint is absent, `anon` cannot execute the booking/payment/transition RPCs, and `authenticated` can execute them.
+- Read-only production catalog checks confirm the calendar and host-payout schema is present, but the manual-payment-review table/RPC is absent. `anon` can still execute the production booking and transition RPCs, and the legacy pricing constraint remains. Production schema migrations and application deployment were not run.
+- The two reviewed booking migrations were committed as `faa6d9b`. The current workspace release candidate was committed as `25b3324`; neither commit was pushed or deployed.
+- A production schema backup was attempted with `supabase db dump --remote=puhvbzciazuglmielnqc`, but it failed because the Docker daemon is unavailable. The Supabase dashboard reports that scheduled backups are not included on this project's Free plan. No backup file was produced. Do not apply production migrations or deploy until an independently verified backup/restore point exists.
+- Production Supabase Auth URL configuration shows Site URL `https://mehmaneasy-three.vercel.app`, with localhost and production callback patterns allowed. The configured production Google OAuth client callback matches Supabase's `/auth/v1/callback`.
+- Google Auth Platform still reports the OAuth app as External / Testing, with three test users. Publishing is disabled pending branding configuration. The public homepage, privacy-policy, and terms-of-service URLs are blank, so general-user Google access is not ready.
+- The legacy Firebase callable probes for `sendOtp`, `verifyOtp`, and `onEnquiryCreated` returned HTTP 404 with empty payloads (no email sent). Firebase CLI project listing remains unauthenticated, and the Firebase Functions console says Functions requires the Blaze billing plan. The callable functions were not found at the checked default region endpoints; the CLI did not provide an authoritative deployed-function inventory.
+- The user reports that production and staging Supabase service-role keys were rotated. Earlier tool output exposed old server-only key values; do not reuse them. Confirm the replacements are installed in the ignored local environment files and Vercel before any deployment.
+- The worktree contains Supabase CLI local metadata under `supabase/.temp/`; it was left untouched and excluded from the release commit.
+
+**Current release verdict**: NEEDS_SIGNOFF — production remains unchanged. Required blockers are a verified production backup/restore point, production migration sequencing (including the missing manual-payment-review migration), public OAuth branding/legal URLs and Google publication/verification, fresh server-only key configuration, and a Firebase CLI inventory or authoritative confirmation that no legacy functions are deployed. Authenticated browser journeys and production write/read-back smoke tests remain unverified.
