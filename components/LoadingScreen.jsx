@@ -2,7 +2,6 @@
 
 import { motion, AnimatePresence } from "framer-motion";
 import { useEffect, useState } from "react";
-import { Luggage } from "lucide-react";
 
 const letters = "Mehmaan".split("");
 
@@ -29,12 +28,24 @@ export default function LoadingScreen({ onDone, minDuration = 3000 }) {
 
           <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-[calc(50%-92px)] z-10 h-16 overflow-hidden">
             <motion.div
-              initial={{ x: "-96px", opacity: 0, rotate: -8 }}
-              animate={{ x: "calc(50vw + 96px)", opacity: [0, 1, 1, 1, 0], rotate: [-8, 4, 0, 0, 8] }}
-              transition={{ duration: 2.25, delay: 0.15, times: [0, 0.12, 0.45, 0.78, 1], ease: "easeInOut" }}
-              className="absolute top-0 text-gold"
+              initial={{ x: "-110px", opacity: 0, rotate: -8, scale: 0.72 }}
+              animate={{
+                x: ["-110px", "-88px", "calc(100vw + 110px)"],
+                opacity: [0, 1, 1, 0],
+                rotate: [-8, 0, 0, 4],
+                scale: [0.72, 1.08, 1.08],
+              }}
+              transition={{
+                duration: 2.25,
+                delay: 0.15,
+                x: { duration: 2.25, times: [0, 0.38, 1], ease: ["easeOut", "easeIn"] },
+                opacity: { duration: 2.25, times: [0, 0.12, 0.84, 1], ease: "linear" },
+                rotate: { duration: 2.25, times: [0, 0.18, 0.9, 1], ease: "easeInOut" },
+                scale: { duration: 0.45, ease: "easeOut" },
+              }}
+              className="absolute top-0"
             >
-              <Luggage size={54} strokeWidth={1.6} />
+              <img src="/loading-trolley.png" alt="" className="h-14 w-[68px] object-contain" />
             </motion.div>
           </div>
 
