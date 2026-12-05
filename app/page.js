@@ -19,30 +19,27 @@ import {
 } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import PropertyCard from "@/components/PropertyCard";
-import { DEFAULT_SITE_MEDIA } from "@/lib/siteMedia";
+import { DEFAULT_SITE_MEDIA, getCollectionMedia } from "@/lib/siteMedia";
 
 const COLLECTIONS = [
   {
     name: "Classic",
     description: "Thoughtful homes with timeless comfort.",
-    image:
-      "https://images.unsplash.com/photo-1600210492486-724fe5c67fb0?auto=format&fit=crop&w=1100&q=85",
+    image: "/classic%20.webp",
     icon: House,
     tone: "#f0eadc",
   },
   {
     name: "Easy",
     description: "Relaxed stays for easy-going getaways.",
-    image:
-      "https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?auto=format&fit=crop&w=1100&q=85",
+    image: "/easy%20collection.webp",
     icon: Leaf,
     tone: "#edf0e8",
   },
   {
     name: "Royal",
     description: "Exceptional spaces for a special escape.",
-    image:
-      "https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=1100&q=85",
+    image: "/royal.webp",
     icon: Crown,
     tone: "#f1e9dc",
   },
@@ -134,7 +131,7 @@ export default function HomePage() {
         if (!response.ok) throw new Error(data.error || "Unable to load discovery images.");
         if (active && data.media) {
           setSiteMedia({
-            collections: { ...DEFAULT_SITE_MEDIA.collections, ...data.media.collections },
+            collections: getCollectionMedia(data.media.collections),
             destinations: { ...data.media.destinations },
           });
         }
@@ -194,8 +191,8 @@ export default function HomePage() {
           </div>
           <div className="relative min-h-[380px] overflow-hidden rounded-l-[84px] sm:min-h-[480px] sm:rounded-l-[120px] md:min-h-[540px] md:rounded-l-[150px] lg:min-h-[570px] lg:rounded-l-[190px]">
             <img
-              src="/hero-villa.jpg"
-              alt="A warm villa terrace overlooking the coast at sunset"
+              src="/hero%20image.png"
+              alt="A luxurious villa overlooking the coast at sunset"
               fetchPriority="high"
               className="absolute inset-0 h-full w-full object-cover object-[62%_58%]"
             />

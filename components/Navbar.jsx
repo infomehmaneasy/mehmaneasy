@@ -123,13 +123,10 @@ export default function Navbar() {
           className="flex shrink-0 items-center gap-2.5"
         >
           <img
-            src="/logo-mark.png"
-            alt=""
-            className={`${scrolled ? "h-9 w-9" : "h-10 w-10"} rounded-xl object-cover transition-[height,width] duration-300 ease-out`}
+            src="/logo%20without%20bg.png"
+            alt="Mehmaan Easy"
+            className={`${scrolled ? "h-11 w-8" : "h-[68px] w-12"} object-contain transition-[height,width] duration-300 ease-out ${isLight ? "brightness-0 opacity-80" : ""}`}
           />
-          <span className="hidden text-[17px] font-semibold tracking-[-0.04em] sm:inline">
-            mehmaan<span className="text-[#bd604a]">easy</span>
-          </span>
         </Link>
 
         {!scrolled && (

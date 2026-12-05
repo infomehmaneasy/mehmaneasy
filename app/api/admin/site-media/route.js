@@ -1,8 +1,14 @@
 import { NextResponse } from "next/server";
 import { getAdminSupabaseContext } from "@/lib/supabaseServer";
-import { DEFAULT_SITE_MEDIA } from "@/lib/siteMedia";
+import { DEFAULT_SITE_MEDIA, getCollectionMedia } from "@/lib/siteMedia";
 
 export const dynamic = "force-dynamic";
+
+function isAllowedImageUrl(value) {
+  if (/^https:\/\//i.test(value)) return true;
+  if (!value.startsWith("/") || value.startsWith("//")) return false;
+  return !value.split(/[?#]/, 1)[0].split("/").includes("..");
+}
 
 function validateMedia(media) {
   if (!media || typeof media !== "object" || Array.isArray(media)) {
@@ -32,9 +38,9 @@ function validateMedia(media) {
         name.length > 80 ||
         typeof value !== "string" ||
         value.length > 2048 ||
-        (value !== "" && !/^https:\/\//i.test(value))
+        (value !== "" && !isAllowedImageUrl(value))
       ) {
-        return `Enter a valid HTTPS image URL for ${name}.`;
+        return `Enter a valid HTTPS image URL or local public image path for ${name}.`;
       }
     }
   }
@@ -80,6 +86,7 @@ export async function GET(req) {
     return NextResponse.json({
       media: {
         ...data.media,
+        collections: getCollectionMedia(data.media.collections),
         maintenance: data.media.maintenance || { enabled: false, message: "" },
       },
     });
@@ -144,6 +151,7 @@ export async function PATCH(req) {
     return NextResponse.json({
       media: {
         ...data.media,
+        collections: getCollectionMedia(data.media.collections),
         maintenance: data.media.maintenance || { enabled: false, message: "" },
       },
     });

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSupabaseForRequest } from "@/lib/supabaseServer";
-import { DEFAULT_SITE_MEDIA } from "@/lib/siteMedia";
+import { DEFAULT_SITE_MEDIA, getCollectionMedia } from "@/lib/siteMedia";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +26,7 @@ export async function GET(req) {
     }
     return NextResponse.json({
       media: {
-        collections: { ...DEFAULT_SITE_MEDIA.collections, ...data?.media?.collections },
+        collections: getCollectionMedia(data?.media?.collections),
         destinations: { ...data?.media?.destinations },
       },
     });

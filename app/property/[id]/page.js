@@ -727,8 +727,14 @@ export default function PropertyDetailPage() {
                     Request reference · {bookingResult.id.slice(0, 8)}
                   </p>
                   <Link
-                    href="/dashboard"
+                    href="#booking-payment-options"
                     className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-full bg-white px-5 py-3 text-sm font-semibold text-[#173b36] transition hover:bg-[#eaf3ec] sm:w-auto"
+                  >
+                    Choose a UPI app
+                  </Link>
+                  <Link
+                    href="/dashboard"
+                    className="mt-3 inline-flex min-h-10 items-center justify-center rounded-full border border-white/35 px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-white/10 sm:ml-3"
                   >
                     Track your request
                   </Link>

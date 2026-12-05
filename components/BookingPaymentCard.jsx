@@ -21,7 +21,7 @@ function money(value) {
   })}`;
 }
 
-function getUpiUrl(booking) {
+export function getUpiUrl(booking, paymentApp = "upi://pay") {
   const parameters = new URLSearchParams({
     pa: UPI_ID,
     pn: "Mehmaan Easy",
@@ -30,8 +30,15 @@ function getUpiUrl(booking) {
     tn: `Booking ${booking.id.slice(0, 8)}`,
     tr: booking.id,
   });
-  return `upi://pay?${parameters.toString()}`;
+  return `${paymentApp}?${parameters.toString()}`;
 }
+
+const PAYMENT_APPS = [
+  { label: "Google Pay", scheme: "tez://upi/pay" },
+  { label: "PhonePe", scheme: "phonepe://pay" },
+  { label: "Paytm", scheme: "paytmmp://pay" },
+  { label: "Other UPI app", scheme: "upi://pay" },
+];
 
 export default function BookingPaymentCard({ booking, onUpdated }) {
   const { fetchWithAuth } = useAuth();
@@ -95,7 +102,10 @@ export default function BookingPaymentCard({ booking, onUpdated }) {
   }
 
   return (
-    <section className="mt-4 rounded-2xl border border-[#d9e3dc] bg-[#f7faf7] p-4 sm:p-5">
+    <section
+      id="booking-payment-options"
+      className="mt-4 rounded-2xl border border-[#d9e3dc] bg-[#f7faf7] p-4 sm:p-5"
+    >
       <div className="flex items-start gap-3">
         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-[#376247]">
           {status === "verified" || status === "refunded"
@@ -133,12 +143,23 @@ export default function BookingPaymentCard({ booking, onUpdated }) {
                 <p className="text-[10px] font-semibold uppercase tracking-wide text-[#758078]">Amount to pay</p>
                 <p className="mt-1 text-2xl font-semibold text-[#20372f]">{money(booking.online_intended)}</p>
               </div>
-              <a
-                href={getUpiUrl(booking)}
-                className="inline-flex items-center gap-2 rounded-full bg-[#20372f] px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-[#2d4a40]"
-              >
-                Open UPI app <ExternalLink size={14} />
-              </a>
+            </div>
+            <div className="mt-4 border-t border-[#eeeeea] pt-3">
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-[#758078]">
+                Choose a payment app
+              </p>
+              <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {PAYMENT_APPS.map(({ label, scheme }) => (
+                  <a
+                    key={label}
+                    href={getUpiUrl(booking, scheme)}
+                    aria-label={`Open ${label}`}
+                    className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-full bg-[#20372f] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#2d4a40]"
+                  >
+                    {label} <ExternalLink size={12} />
+                  </a>
+                ))}
+              </div>
             </div>
             <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#eeeeea] pt-3">
               <div>
@@ -154,7 +175,7 @@ export default function BookingPaymentCard({ booking, onUpdated }) {
               </button>
             </div>
             <p className="mt-3 text-xs leading-5 text-[#758078]">
-              Your UPI app may not fill in the amount. Check and enter exactly {money(booking.online_intended)} before paying. You can return to this page without losing the booking details.
+              Choose an app installed on your phone. If it does not open, use another option or copy the UPI ID. Confirm the amount is exactly {money(booking.online_intended)} before paying. This is a manual transfer, not a payment gateway.
             </p>
           </div>
 
