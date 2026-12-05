@@ -3,15 +3,25 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
-import { CalendarDays, CheckCircle2, MapPin, RefreshCw, Users, X } from "lucide-react";
+import { CalendarDays, CheckCircle2, Download, MapPin, RefreshCw, Users, X } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
+import BookingPaymentCard from "@/components/BookingPaymentCard";
 
 const STATUS_LABELS = {
-  requested: "Awaiting host response",
-  confirmed: "Confirmed · payment offline",
+  requested: "Awaiting payment verification",
+  confirmed: "Confirmed",
   declined: "Not accepted",
   cancelled: "Cancelled",
   completed: "Completed",
+};
+const PAYMENT_LABELS = {
+  not_collected: "No payment record",
+  awaiting_payment: "Deposit due",
+  submitted: "Awaiting admin verification",
+  verified: "Deposit verified",
+  action_required: "Guest action required",
+  refund_pending: "Refund pending",
+  refunded: "Refund recorded",
 };
 
 function formatDate(date) {
@@ -26,14 +36,48 @@ function money(value) {
   return `₹${Number(value).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 }
 
+function printReceipt(booking) {
+  const property = booking.property || {};
+  const guest = booking.guest || {};
+  const host = booking.host || {};
+  const paymentReceiptLine = booking.payment_status === "verified"
+    ? "70% deposit verified by admin · 30% balance due at check-in"
+    : `Payment status: ${booking.payment_status || "not recorded"} · 30% balance due at check-in`;
+  const win = window.open("", "_blank", "width=900,height=700");
+  if (!win) return;
+  win.document.write(`<!doctype html>
+  <html><head><title>Mehmaan Easy booking receipt</title>
+  <style>
+    body{margin:0;background:#e8eee9;font-family:Arial,sans-serif;color:#17352f}
+    .receipt{width:820px;min-height:1060px;margin:24px auto;background:#17352f;color:#fff;padding:54px 64px;box-sizing:border-box}
+    .top{display:flex;justify-content:space-between;align-items:flex-start}.brand{font-size:34px;font-weight:700}.brand em{color:#c8ad72}
+    .invoice{font-family:Georgia,serif;font-size:54px;margin:26px 0}.pill{background:#fff;color:#17352f;border-radius:18px;padding:12px 18px;font-weight:700}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:30px;margin-top:36px}.dates{display:grid;grid-template-columns:1fr 1fr;border:1px solid #c8ad72;padding:20px;margin-top:18px}
+    table{width:100%;margin-top:38px;border-collapse:collapse;background:#fff;color:#17352f;border-radius:18px;overflow:hidden}th,td{padding:18px;text-align:right}th{text-align:right}th:first-child,td:first-child{text-align:left}
+    .total{display:flex;justify-content:flex-end;margin-top:24px}.total div{min-width:360px}.row{display:flex;justify-content:space-between;padding:10px 0}.due{background:#fff;color:#17352f;border-radius:14px;padding:16px;margin-top:10px;font-weight:700}
+    .foot{text-align:center;margin-top:44px}.foot strong{font-size:24px}@media print{body{background:#17352f}.receipt{margin:0}}
+  </style></head><body><div class="receipt">
+    <div class="top"><div><div class="pill">${property.stayTier || "LUXURY"} STAY</div><div class="invoice">INVOICE</div></div><div class="brand">MEHMAAN<br><em>easy</em></div></div>
+    <div class="grid"><div><strong>ISSUE TO</strong><div style="font-size:24px;margin-top:14px">${guest.name || "Guest"} · ${booking.guests} guests</div></div><div style="text-align:right"><strong>DATE</strong><div style="font-size:22px;margin-top:14px">${new Date(booking.created_at || Date.now()).toLocaleDateString("en-IN")}</div></div></div>
+    <div class="dates"><div><strong>CHECK IN</strong><div style="margin-top:10px">${formatDate(booking.check_in)}</div></div><div><strong>CHECK OUT</strong><div style="margin-top:10px">${formatDate(booking.check_out)}</div></div></div>
+    <table><thead><tr><th>DESCRIPTION</th><th>NIGHTS / QTY</th><th>RATE</th><th>AMOUNT</th></tr></thead><tbody><tr><td>Accommodation Charges</td><td>${booking.nights}</td><td>${money(booking.nightly_rate)}</td><td>${money(booking.subtotal)}</td></tr></tbody></table>
+    <div class="total"><div><div class="row"><span>SUBTOTAL</span><strong>${money(booking.subtotal)}</strong></div><div class="row"><span>ADVANCE PAID</span><strong>${money(booking.online_intended)}</strong></div><div class="due"><div class="row"><span>BALANCE DUE</span><strong>${money(booking.offline_due)}</strong></div></div></div></div>
+    <div class="foot"><strong>Thank you for your booking</strong><p>${paymentReceiptLine}<br>Booking reference: ${booking.id}</p>${host.phone ? `<strong>${host.phone}</strong>` : ""}</div>
+  </div><script>window.onload=()=>{window.print()}</script></body></html>`);
+  win.document.close();
+}
+
 export default function BookingPanel({ direction, title, emptyTitle, emptyDetail, sharedData }) {
-  const { user, getAccessToken } = useAuth();
+  const { user, fetchWithAuth } = useAuth();
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [busyId, setBusyId] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [confirmBooking, setConfirmBooking] = useState(null);
+  const [paymentBusyId, setPaymentBusyId] = useState("");
+  const [adminNotes, setAdminNotes] = useState({});
+  const [refundReferences, setRefundReferences] = useState({});
 
   const loadBookings = useCallback(async (refresh = false) => {
     if (!user) {
@@ -44,10 +88,7 @@ export default function BookingPanel({ direction, title, emptyTitle, emptyDetail
     else setLoading(true);
     setError("");
     try {
-      const token = await getAccessToken();
-      const response = await fetch("/api/bookings", {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const response = await fetchWithAuth("/api/bookings");
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to load bookings.");
       setBookings((data.bookings || []).filter((booking) => booking.direction === direction));
@@ -57,7 +98,7 @@ export default function BookingPanel({ direction, title, emptyTitle, emptyDetail
       setLoading(false);
       setRefreshing(false);
     }
-  }, [direction, getAccessToken, user]);
+  }, [direction, fetchWithAuth, user]);
 
   useEffect(() => {
     if (sharedData) return;
@@ -67,31 +108,73 @@ export default function BookingPanel({ direction, title, emptyTitle, emptyDetail
 
   async function updateBooking(booking, action) {
     const confirmation = {
-      decline: "Decline this booking request?",
-      cancel: "Cancel this stay request?",
+      decline: "Decline this booking request? The admin will need to refund any verified deposit.",
+      cancel: ["submitted", "verified", "action_required"].includes(booking.payment_status)
+        ? "Cancel this stay request? Any reported payment will need a manual refund by the admin."
+        : "Cancel this stay request?",
       complete: "Mark this stay as completed?",
     }[action];
     if (confirmation && !window.confirm(confirmation)) return;
     setBusyId(booking.id);
     setError("");
     try {
-      const token = await getAccessToken();
-      const response = await fetch("/api/bookings", {
+      const response = await fetchWithAuth("/api/bookings", {
         method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ bookingId: booking.id, action }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to update this booking.");
       if (sharedData) await sharedData.refresh(true);
       else await loadBookings(true);
+      if (data.notificationSent === false) {
+        setError("The booking was updated, but email delivery could not be confirmed. Review the booking from the dashboard.");
+      }
     } catch (updateError) {
       setError(updateError.message || "Unable to update this booking.");
     } finally {
       setBusyId("");
+    }
+  }
+
+  async function reviewPayment(booking, action) {
+    const note = adminNotes[booking.id] || "";
+    const refundReference = refundReferences[booking.id] || "";
+    if (action === "verify" && !window.confirm("Confirm that the full reported amount is visible in the admin receiving account?")) {
+      return;
+    }
+    if (action === "action_required" && note.trim().length < 5) {
+      setError("Add a short, clear note explaining what the guest needs to correct.");
+      return;
+    }
+    if (action === "refund" && !window.confirm("Confirm that the refund has already been sent to the guest?")) {
+      return;
+    }
+
+    setPaymentBusyId(booking.id);
+    setError("");
+    try {
+      const response = await fetchWithAuth("/api/admin/bookings/payments", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          bookingId: booking.id,
+          action,
+          note: note.trim(),
+          refundReference: refundReference.trim(),
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Unable to update the payment review.");
+      if (sharedData) await sharedData.refresh(true);
+      else await loadBookings(true);
+      if (data.notificationSent === false) {
+        setError("The payment review was saved, but email delivery could not be confirmed. The updated status is visible in the dashboard.");
+      }
+    } catch (reviewError) {
+      setError(reviewError.message || "Unable to update the payment review.");
+    } finally {
+      setPaymentBusyId("");
     }
   }
 
@@ -112,7 +195,7 @@ export default function BookingPanel({ direction, title, emptyTitle, emptyDetail
         <div>
           <h2 className="text-xl font-semibold">{title}</h2>
           <p className="mt-1 text-xs text-[#758078]">
-            Requests and confirmations are recorded here. The platform does not collect money.
+            The guest pays the 70% deposit to the admin by UPI. Admin verification is required before the host can approve.
           </p>
         </div>
         <button
@@ -181,9 +264,9 @@ export default function BookingPanel({ direction, title, emptyTitle, emptyDetail
                     </p>
                     <div className="mt-4 grid gap-1 border-t border-[#eeeeea] pt-3 text-xs text-[#526058] sm:grid-cols-2">
                       <p>Stay subtotal <strong className="text-[#29352f]">{money(booking.subtotal)}</strong></p>
-                      <p>70% intended online: <strong className="text-[#29352f]">{money(booking.online_intended)}</strong></p>
-                      <p>30% intended at check-in: <strong className="text-[#29352f]">{money(booking.offline_due)}</strong></p>
-                      <p className="font-semibold text-[#8b5a18]">Payment not collected</p>
+                      <p>70% deposit to admin: <strong className="text-[#29352f]">{money(booking.online_intended)}</strong></p>
+                      <p>30% remaining at check-in: <strong className="text-[#29352f]">{money(booking.offline_due)}</strong></p>
+                      <p className="font-semibold text-[#8b5a18]">{PAYMENT_LABELS[booking.payment_status] || "Payment status unavailable"}</p>
                     </div>
                     {booking.host_note && (
                       <p className="mt-3 rounded-xl bg-[#f7f5f1] p-3 text-xs leading-5 text-[#526058]">
@@ -191,18 +274,44 @@ export default function BookingPanel({ direction, title, emptyTitle, emptyDetail
                       </p>
                     )}
                     {booking.status === "confirmed" || booking.status === "completed" ? (
-                      <div className="mt-4 grid gap-2 rounded-xl bg-[#edf5ef] p-3 text-xs leading-5 text-[#376247] sm:grid-cols-2">
-                        {property?.address && <p><strong>Stay address:</strong> {property.address}{property.pincode ? `, ${property.pincode}` : ""}</p>}
-                        {otherPerson?.name && <p><strong>{direction === "guest" ? "Host" : "Guest"}:</strong> {otherPerson.name}</p>}
-                        {otherPerson?.phone && <p><strong>Contact:</strong> <a className="underline" href={`tel:${otherPerson.phone}`}>{otherPerson.phone}</a></p>}
-                        {otherPerson?.email && <p><strong>Email:</strong> <a className="underline" href={`mailto:${otherPerson.email}`}>{otherPerson.email}</a></p>}
-                      </div>
+                      <>
+                        <div className="mt-4 grid gap-2 rounded-xl bg-[#edf5ef] p-3 text-xs leading-5 text-[#376247] sm:grid-cols-2">
+                          {property?.address && <p><strong>Stay address:</strong> {property.address}{property.pincode ? `, ${property.pincode}` : ""}</p>}
+                          {otherPerson?.name && <p><strong>{direction === "guest" ? "Host" : "Guest"}:</strong> {otherPerson.name}</p>}
+                          {otherPerson?.phone && <p><strong>Contact:</strong> <a className="underline" href={`tel:${otherPerson.phone}`}>{otherPerson.phone}</a></p>}
+                          {otherPerson?.email && <p><strong>Email:</strong> <a className="underline" href={`mailto:${otherPerson.email}`}>{otherPerson.email}</a></p>}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => printReceipt(booking)}
+                          className="mt-3 inline-flex items-center gap-2 rounded-full border border-[#d8d9d2] px-4 py-2 text-xs font-semibold text-[#34433b]"
+                        >
+                          <Download size={14} /> Download / print receipt
+                        </button>
+                      </>
                     ) : null}
+                    {direction === "guest" && booking.status === "requested" && (
+                      <BookingPaymentCard
+                        booking={booking}
+                        onUpdated={(updatedBooking) => {
+                          setBookings((current) => current.map((item) =>
+                            item.id === booking.id ? { ...item, ...updatedBooking } : item
+                          ));
+                          if (sharedData?.refresh) sharedData.refresh(true);
+                        }}
+                      />
+                    )}
                     {direction === "host" && booking.status === "requested" && (
-                      <div className="mt-4 flex flex-wrap gap-2">
-                        <button type="button" disabled={busyId === booking.id} onClick={() => setConfirmBooking(booking)} className="rounded-full bg-[#20372f] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">Review & confirm stay</button>
-                        <button type="button" disabled={busyId === booking.id} onClick={() => updateBooking(booking, "decline")} className="rounded-full border border-[#e5c6bb] px-4 py-2 text-xs font-semibold text-[#8d392c] disabled:opacity-50">Decline request</button>
-                      </div>
+                      booking.payment_status === "verified" ? (
+                        <div className="mt-4 flex flex-wrap gap-2">
+                          <button type="button" disabled={busyId === booking.id} onClick={() => setConfirmBooking(booking)} className="rounded-full bg-[#20372f] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">Review & confirm stay</button>
+                          <button type="button" disabled={busyId === booking.id} onClick={() => updateBooking(booking, "decline")} className="rounded-full border border-[#e5c6bb] px-4 py-2 text-xs font-semibold text-[#8d392c] disabled:opacity-50">Decline request</button>
+                        </div>
+                      ) : (
+                        <p className="mt-4 rounded-xl bg-[#f7f5f1] p-3 text-xs leading-5 text-[#65716a]">
+                          Host approval is locked until the admin verifies the deposit. Guest mobile details are kept private.
+                        </p>
+                      )
                     )}
                     {direction === "host" && canComplete && (
                       <button type="button" disabled={busyId === booking.id} onClick={() => updateBooking(booking, "complete")} className="mt-4 rounded-full border border-[#d8d9d2] px-4 py-2 text-xs font-semibold text-[#526058] disabled:opacity-50">Mark stay completed</button>
@@ -220,11 +329,57 @@ export default function BookingPanel({ direction, title, emptyTitle, emptyDetail
                         {booking.property?.address && <p><strong>Property address:</strong> {booking.property.address}{booking.property.pincode ? `, ${booking.property.pincode}` : ""}</p>}
                         {booking.property?.tourismLicenseId && <p><strong>Tourism license ID:</strong> {booking.property.tourismLicenseId}</p>}
                         <p><strong>Payment:</strong> {booking.payment_status || "not collected"} · {booking.currency || "INR"}</p>
+                        {booking.paymentSubmission && (
+                          <>
+                            <p><strong>Reported amount:</strong> {money(booking.paymentSubmission.amount)}</p>
+                            <p><strong>UPI transaction reference:</strong> {booking.paymentSubmission.transaction_reference}</p>
+                            <p><strong>Report submitted:</strong> {booking.paymentSubmission.submitted_at ? new Date(booking.paymentSubmission.submitted_at).toLocaleString("en-IN") : "—"}</p>
+                            {booking.paymentSubmission.admin_note && <p className="sm:col-span-2"><strong>Admin note:</strong> {booking.paymentSubmission.admin_note}</p>}
+                          </>
+                        )}
                         <p><strong>Listing:</strong> {booking.property?.propertyType || "Stay"} · {booking.property?.stayTier || booking.property?.category || "Unassigned"} · Capacity {booking.property?.capacity || "—"}</p>
                         {booking.property?.description && <p className="sm:col-span-2"><strong>Property description:</strong> {booking.property.description}</p>}
                         {booking.property?.amenities?.length > 0 && <p className="sm:col-span-2"><strong>Amenities:</strong> {booking.property.amenities.join(", ")}</p>}
                         {booking.guest_note && <p><strong>Guest note:</strong> {booking.guest_note}</p>}
                         {booking.host_note && <p><strong>Host note:</strong> {booking.host_note}</p>}
+                        {booking.payment_status === "submitted" && booking.paymentSubmission?.status === "submitted" && (
+                          <div className="mt-3 grid gap-2 sm:col-span-2">
+                            <label className="text-xs font-semibold text-[#526058]">
+                              Admin note (required only when requesting a correction)
+                              <textarea
+                                value={adminNotes[booking.id] || ""}
+                                onChange={(event) => setAdminNotes((current) => ({ ...current, [booking.id]: event.target.value }))}
+                                maxLength={500}
+                                rows={2}
+                                className="mt-1 w-full rounded-xl border border-[#dedfd8] bg-white p-3 text-sm font-normal text-[#29352f]"
+                              />
+                            </label>
+                            <div className="flex flex-wrap gap-2">
+                              <button type="button" disabled={paymentBusyId === booking.id} onClick={() => reviewPayment(booking, "verify")} className="rounded-full bg-[#20372f] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">
+                                {paymentBusyId === booking.id ? "Saving…" : "Verify payment received"}
+                              </button>
+                              <button type="button" disabled={paymentBusyId === booking.id} onClick={() => reviewPayment(booking, "action_required")} className="rounded-full border border-[#d8d9d2] px-4 py-2 text-xs font-semibold text-[#526058] disabled:opacity-50">
+                                Request correction
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                        {booking.payment_status === "refund_pending" && (
+                          <div className="mt-3 grid gap-2 sm:col-span-2">
+                            <label className="text-xs font-semibold text-[#526058]">
+                              Refund transaction reference
+                              <input
+                                value={refundReferences[booking.id] || ""}
+                                onChange={(event) => setRefundReferences((current) => ({ ...current, [booking.id]: event.target.value }))}
+                                maxLength={120}
+                                className="mt-1 w-full rounded-xl border border-[#dedfd8] bg-white p-3 text-sm font-normal text-[#29352f]"
+                              />
+                            </label>
+                            <button type="button" disabled={paymentBusyId === booking.id} onClick={() => reviewPayment(booking, "refund")} className="w-fit rounded-full bg-[#20372f] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">
+                              {paymentBusyId === booking.id ? "Saving…" : "Record refund sent"}
+                            </button>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -273,7 +428,7 @@ export default function BookingPanel({ direction, title, emptyTitle, emptyDetail
                 Confirm {confirmBooking.property?.title || "this stay"}?
               </h2>
               <p className="mt-3 text-sm leading-6 text-[#526058]">
-                This confirms the guest&apos;s requested dates. They&apos;ll receive a confirmation and arrange payment directly with you; Mehmaan Easy will not collect payment.
+                The admin has verified the guest&apos;s 70% deposit. Confirming reserves the dates, notifies the guest, and leaves the remaining 30% due at check-in.
               </p>
               <div className="mt-5 rounded-2xl border border-[#e8e7e1] bg-[#f7f5f1] p-4 text-sm text-[#526058]">
                 <p className="font-semibold text-[#29352f]">

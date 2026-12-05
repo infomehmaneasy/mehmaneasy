@@ -11,7 +11,7 @@ export default function AdBanner({ property, index = 0 }) {
     <motion.div
       initial={{ opacity: 0, scale: 0.98 }}
       whileInView={{ opacity: 1, scale: 1 }}
-      viewport={{ once: true, margin: "-40px" }}
+      viewport={{ once: true, amount: 0.05 }}
       transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
       className="col-span-full relative rounded-2xl overflow-hidden border border-gold/40 shadow-ticket"
     >

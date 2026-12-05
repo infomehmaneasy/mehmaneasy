@@ -2,9 +2,17 @@
 
 import Link from "next/link";
 import MaintenanceControlPanel from "@/components/MaintenanceControlPanel";
+import { useAuth } from "@/context/AuthContext";
 
 export default function Footer() {
+  const { profile } = useAuth();
   const currentYear = new Date().getFullYear();
+  const canSeeDecorStudio = profile?.role === "host" || profile?.role === "admin";
+  const exploreLinks = [
+    ["Stays", "/properties"],
+    ["Experiences", "/experiences"],
+    ...(canSeeDecorStudio ? [["Décor Studio", "/decor-studio"]] : []),
+  ];
 
   return (
     <footer className="relative overflow-hidden bg-[#073b38] py-12 text-white">
@@ -14,10 +22,7 @@ export default function Footer() {
         <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-[1.4fr_0.8fr_0.8fr_1fr]">
           <div>
             <Link href="/" aria-label="Mehmaan Easy home" className="flex w-fit items-center gap-3">
-              <img src="/logo.png" alt="" className="h-10 w-10 rounded-lg object-contain" />
-              <span className="text-base font-semibold tracking-[0.08em]">
-                MEHMAAN<span className="font-serif italic text-[#d7bd84]">Easy</span>
-              </span>
+              <img src="/logo%20without%20bg.png" alt="Mehmaan Easy" className="h-20 w-14 object-contain" />
             </Link>
             <p className="mt-4 max-w-xs text-sm leading-6 text-white/65">
               Beautiful stays. Brighter journeys.
@@ -25,15 +30,14 @@ export default function Footer() {
             </p>
           </div>
 
-          <FooterLinks title="Explore" links={[
-            ["Stays", "/properties"],
-            ["Experiences", "/experiences"],
-            ["Décor Studio", "/decor-studio"],
-          ]} />
+          <FooterLinks title="Explore" links={exploreLinks} />
           <FooterLinks title="Company" links={[
             ["About us", "/about"],
             ["List your property", "/post"],
             ["Your dashboard", "/dashboard"],
+            ["Privacy Policy", "/privacy-policy"],
+            ["Terms & Conditions", "/terms"],
+            ["Cancellation & Refunds", "/cancellation-refunds"],
           ]} />
           <div>
             <h2 className="text-xs font-semibold uppercase tracking-[0.16em] text-[#d7bd84]">Plan your next stay</h2>

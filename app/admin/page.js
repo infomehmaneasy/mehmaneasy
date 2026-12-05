@@ -1,21 +1,33 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { BadgeCheck, Clock3, ShieldAlert, Trash2 } from "lucide-react";
+import {
+  BadgeCheck,
+  CalendarDays,
+  Clock3,
+  ExternalLink,
+  RefreshCw,
+  ShieldAlert,
+  Trash2,
+} from "lucide-react";
 import Navbar from "@/components/Navbar";
 import BookingPanel from "@/components/BookingPanel";
+import AdminPayoutManager from "@/components/AdminPayoutManager";
 import AdminExperienceManager from "@/components/AdminExperienceManager";
 import AdminSiteMediaManager from "@/components/AdminSiteMediaManager";
 import { useAuth } from "@/context/AuthContext";
 
 export default function AdminPage() {
-  const { user, loading: authLoading, getAccessToken } = useAuth();
+  const { user, loading: authLoading, fetchWithAuth } = useAuth();
   const [properties, setProperties] = useState([]);
   const [enquiries, setEnquiries] = useState([]);
   const [marketplaceListings, setMarketplaceListings] = useState([]);
+  const [calendarData, setCalendarData] = useState(null);
+  const [calendarLoading, setCalendarLoading] = useState(false);
   const [activeTab, setActiveTab] = useState("properties");
   const [notes, setNotes] = useState({});
   const [tiers, setTiers] = useState({});
+  const [policyQuery, setPolicyQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [marketplaceLoading, setMarketplaceLoading] = useState(false);
   const [marketplaceLoaded, setMarketplaceLoaded] = useState(false);
@@ -28,11 +40,9 @@ export default function AdminPage() {
     setLoading(true);
     setError("");
     try {
-      const token = await getAccessToken();
-      const headers = { Authorization: `Bearer ${token}` };
       const [propertyResponse, enquiryResponse] = await Promise.all([
-        fetch("/api/admin/properties", { headers }),
-        fetch("/api/admin/enquiries", { headers }),
+        fetchWithAuth("/api/admin/properties"),
+        fetchWithAuth("/api/admin/enquiries"),
       ]);
       const [propertyData, enquiryData] = await Promise.all([
         propertyResponse.json(),
@@ -51,17 +61,14 @@ export default function AdminPage() {
     } finally {
       setLoading(false);
     }
-  }, [getAccessToken, user]);
+  }, [fetchWithAuth, user]);
 
   async function loadMarketplaceListings() {
     if (!user) return;
     setMarketplaceLoading(true);
     setError("");
     try {
-      const token = await getAccessToken();
-      const response = await fetch("/api/admin/properties?scope=marketplace", {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const response = await fetchWithAuth("/api/admin/properties?scope=marketplace");
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to load marketplace listings.");
       setMarketplaceListings(data.properties || []);
@@ -73,11 +80,32 @@ export default function AdminPage() {
     }
   }
 
+  async function loadCalendar() {
+    if (!user) return;
+    setCalendarLoading(true);
+    setError("");
+    try {
+      const response = await fetchWithAuth("/api/admin/calendar");
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Unable to load calendar management.");
+      setCalendarData(data);
+    } catch (loadError) {
+      setError(loadError.message || "Unable to load calendar management.");
+    } finally {
+      setCalendarLoading(false);
+    }
+  }
+
   function selectTab(tab) {
     setActiveTab(tab);
-    if (tab === "manage" && !marketplaceLoaded && !marketplaceLoading) {
+    if (
+      ["manage", "policies"].includes(tab) &&
+      !marketplaceLoaded &&
+      !marketplaceLoading
+    ) {
       loadMarketplaceListings();
     }
+    if (tab === "calendar" && !calendarData && !calendarLoading) loadCalendar();
   }
 
   useEffect(() => {
@@ -96,13 +124,9 @@ export default function AdminPage() {
     setError("");
     setMessage("");
     try {
-      const token = await getAccessToken();
-      const response = await fetch(`/api/admin/properties/${property._id}`, {
+      const response = await fetchWithAuth(`/api/admin/properties/${property._id}`, {
         method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action,
           notes: reviewNotes,
@@ -129,13 +153,9 @@ export default function AdminPage() {
     setError("");
     setMessage("");
     try {
-      const token = await getAccessToken();
-      const response = await fetch("/api/admin/enquiries", {
+      const response = await fetchWithAuth("/api/admin/enquiries", {
         method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ enquiryId: enquiry._id }),
       });
       const data = await response.json();
@@ -157,10 +177,8 @@ export default function AdminPage() {
     setError("");
     setMessage("");
     try {
-      const token = await getAccessToken();
-      const response = await fetch(`/api/admin/properties/${property._id}`, {
+      const response = await fetchWithAuth(`/api/admin/properties/${property._id}`, {
         method: "DELETE",
-        headers: { Authorization: `Bearer ${token}` },
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to remove this listing.");
@@ -173,8 +191,18 @@ export default function AdminPage() {
     }
   }
 
+  const calendarProperties = (calendarData?.properties || []).filter((property) =>
+    property.status === "active" ||
+    calendarData.connections.some((connection) => connection.property_id === property.id) ||
+    calendarData.blocks.some((block) => block.property_id === property.id) ||
+    calendarData.overrides.some((override) => override.property_id === property.id)
+  );
+  const filteredPolicyListings = marketplaceListings.filter((property) =>
+    `${property.title || ""} ${property.city || ""}`.toLowerCase().includes(policyQuery.trim().toLowerCase())
+  );
+
   return (
-    <main className="min-h-screen bg-[#fffdf9] text-[#24302b]">
+    <main data-admin-dashboard className="min-h-screen bg-[#fffdf9] text-[#24302b]">
       <Navbar />
       <section className="mx-auto max-w-[1200px] px-5 pb-20 pt-32 sm:px-8">
         <p className="mb-2 text-xs font-semibold uppercase tracking-[0.16em] text-[#bd604a]">
@@ -192,6 +220,9 @@ export default function AdminPage() {
           {[
             ["properties", `Property reviews (${properties.length})`],
             ["manage", `Marketplace listings (${marketplaceListings.length})`],
+            ["calendar", "Calendar sync"],
+            ["policies", "Listing policies"],
+            ["payouts", "Payouts"],
             ["enquiries", `Guest questions (${enquiries.length})`],
             ["bookings", "Bookings"],
             ["experiences", "Experiences"],
@@ -234,12 +265,14 @@ export default function AdminPage() {
               <div key={item} className="h-64 animate-pulse rounded-3xl bg-[#f0eee8]" />
             ))}
           </div>
-        ) : activeTab === "manage" && marketplaceLoading ? (
+        ) : ["manage", "policies"].includes(activeTab) && marketplaceLoading ? (
           <div className="mt-10 grid gap-5">
             {[0, 1].map((item) => (
               <div key={item} className="h-48 animate-pulse rounded-3xl bg-[#f0eee8]" />
             ))}
           </div>
+        ) : !user ? (
+          <EmptyState title="Admin sign-in required" detail="Sign in with an admin account to open this workspace." />
         ) : user && !error && activeTab === "properties" && properties.length === 0 ? (
           <EmptyState title="Review queue is clear" detail="No pending property reviews." />
         ) : user && !error && activeTab === "manage" && marketplaceListings.length === 0 ? (
@@ -250,12 +283,246 @@ export default function AdminPage() {
           <AdminExperienceManager />
         ) : activeTab === "site-media" ? (
           <AdminSiteMediaManager />
+        ) : activeTab === "calendar" ? (
+          <section className="mt-10">
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <h2 className="flex items-center gap-2 text-xl font-semibold">
+                  <CalendarDays size={20} className="text-[#376247]" />
+                  Calendar connections & availability
+                </h2>
+                <p className="mt-1 max-w-2xl text-sm leading-6 text-[#65716a]">
+                  Monitor host ICS feeds, upcoming external blocks and manual date overrides.
+                  Feed URLs are kept private in this overview.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={!user || calendarLoading}
+                onClick={loadCalendar}
+                className="inline-flex items-center gap-2 rounded-full border border-[#d8d9d2] px-4 py-2.5 text-sm font-semibold text-[#34433b] disabled:opacity-50"
+              >
+                <RefreshCw size={15} className={calendarLoading ? "animate-spin" : ""} />
+                Refresh
+              </button>
+            </div>
+            {calendarData && (
+              <div className="mt-5 grid gap-3 sm:grid-cols-3">
+                <SummaryCard label="Connected feeds" value={calendarData.connections.length} />
+                <SummaryCard label="Upcoming external blocks" value={calendarData.blocks.length} />
+                <SummaryCard
+                  label="Unavailable date overrides"
+                  value={calendarData.overrides.filter((override) => !override.available).length}
+                />
+              </div>
+            )}
+            {calendarLoading && !calendarData ? (
+              <div className="mt-5 grid gap-4">
+                {[0, 1].map((item) => (
+                  <div key={item} className="h-48 animate-pulse rounded-3xl bg-[#f0eee8]" />
+                ))}
+              </div>
+            ) : !user ? (
+              <EmptyState title="Admin sign-in required" detail="Sign in with an admin account to view calendar operations." />
+            ) : calendarProperties.length === 0 ? (
+              <EmptyState title="No calendar activity" detail="Active listings and connected calendar feeds will appear here." />
+            ) : (
+              <div className="mt-5 grid gap-4">
+                {calendarProperties.map((property) => {
+                  const connections = calendarData.connections.filter((item) => item.property_id === property.id);
+                  const blocks = calendarData.blocks.filter((item) => item.property_id === property.id);
+                  const overrides = calendarData.overrides.filter((item) => item.property_id === property.id);
+                  return (
+                    <article key={property.id} className="rounded-3xl border border-[#e8e7e1] bg-white p-5 sm:p-6">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <h3 className="font-semibold text-[#29352f]">{property.title || "Untitled stay"}</h3>
+                          <p className="mt-1 text-sm text-[#65716a]">
+                            {[property.city, property.verificationStatus || property.status].filter(Boolean).join(" · ")}
+                          </p>
+                        </div>
+                        <a
+                          href={`/api/calendar/${property.id}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-2 rounded-full border border-[#d8d9d2] px-3 py-2 text-xs font-semibold text-[#34433b]"
+                        >
+                          View ICS feed <ExternalLink size={13} />
+                        </a>
+                      </div>
+                      <div className="mt-4 grid gap-4 md:grid-cols-3">
+                        <section className="rounded-2xl bg-[#f7f5f1] p-4">
+                          <h4 className="text-xs font-semibold uppercase tracking-wide text-[#526058]">
+                            External calendars ({connections.length})
+                          </h4>
+                          {connections.length ? (
+                            <ul className="mt-3 space-y-3">
+                              {connections.map((connection) => (
+                                <li key={connection.id} className="text-xs leading-5 text-[#526058]">
+                                  <span className="font-semibold text-[#29352f]">
+                                    {connection.name} · {connection.platform}
+                                  </span>
+                                  <span className="block">
+                                    {connection.has_error
+                                      ? "Needs attention · last sync failed"
+                                      : connection.last_synced_at
+                                        ? `Last synced ${new Date(connection.last_synced_at).toLocaleString("en-IN")}`
+                                        : "Waiting for first sync"}
+                                  </span>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <p className="mt-3 text-xs text-[#758078]">No external feed connected.</p>
+                          )}
+                        </section>
+                        <section className="rounded-2xl bg-[#f7f5f1] p-4">
+                          <h4 className="text-xs font-semibold uppercase tracking-wide text-[#526058]">
+                            Upcoming external blocks ({blocks.length})
+                          </h4>
+                          {blocks.length ? (
+                            <ul className="mt-3 space-y-2 text-xs leading-5 text-[#526058]">
+                              {blocks.slice(0, 5).map((block, index) => (
+                                <li key={`${block.check_in}-${block.check_out}-${index}`}>
+                                  <strong>{calendarDateLabel(block.check_in)} – {calendarDateLabel(block.check_out)}</strong>
+                                  {block.summary ? ` · ${block.summary}` : ""}
+                                </li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <p className="mt-3 text-xs text-[#758078]">No upcoming imported blocks.</p>
+                          )}
+                        </section>
+                        <section className="rounded-2xl bg-[#f7f5f1] p-4">
+                          <h4 className="text-xs font-semibold uppercase tracking-wide text-[#526058]">
+                            Manual date overrides ({overrides.length})
+                          </h4>
+                          {overrides.length ? (
+                            <ul className="mt-3 space-y-2 text-xs leading-5 text-[#526058]">
+                              {overrides.slice(0, 5).map((override) => (
+                                <li key={override.calendar_date}>
+                                  <strong>{calendarDateLabel(override.calendar_date)}</strong>
+                                  {` · ${override.available ? "Available" : "Unavailable"}`}
+                                  {override.nightly_price ? ` · ₹${Number(override.nightly_price).toLocaleString("en-IN")}` : ""}
+                                  {override.note ? ` · ${override.note}` : ""}
+                                </li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <p className="mt-3 text-xs text-[#758078]">No future date overrides.</p>
+                          )}
+                        </section>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        ) : activeTab === "policies" ? (
+          <section className="mt-10">
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <h2 className="text-xl font-semibold">Live listing policies</h2>
+                <p className="mt-1 max-w-2xl text-sm leading-6 text-[#65716a]">
+                  Review the rates, cancellation terms, house rules and safety disclosures guests see.
+                  Hosts manage these settings from their listing workspace.
+                </p>
+              </div>
+              <input
+                type="search"
+                value={policyQuery}
+                onChange={(event) => setPolicyQuery(event.target.value)}
+                placeholder="Search live listings"
+                aria-label="Search live listings"
+                className="w-full rounded-xl border border-[#d8d9d2] bg-white px-4 py-2.5 text-sm text-[#29352f] outline-none focus:border-[#bd604a] sm:w-64"
+              />
+            </div>
+            {!user ? (
+              <EmptyState title="Admin sign-in required" detail="Sign in with an admin account to review live listing policies." />
+            ) : filteredPolicyListings.length === 0 ? (
+              <EmptyState
+                title={marketplaceListings.length ? "No matching listings" : "No live listing policies"}
+                detail={marketplaceListings.length ? "Try a different listing or city name." : "Approved stays and their guest-facing policies will appear here."}
+              />
+            ) : (
+              <div className="mt-5 grid gap-4">
+                {filteredPolicyListings.map((property) => {
+                  const rules = property.houseRules || {};
+                  const safety = property.safetyRules || {};
+                  const disclosures = Object.entries(safety)
+                    .filter(([key, enabled]) => key !== "notes" && enabled === true)
+                    .map(([key]) => key.replaceAll(/([A-Z])/g, " $1"));
+                  return (
+                    <article key={property._id} className="rounded-3xl border border-[#e8e7e1] bg-white p-5 sm:p-6">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <h3 className="font-semibold text-[#29352f]">{property.title}</h3>
+                          <p className="mt-1 text-sm text-[#65716a]">
+                            {property.propertyType || property.category} · {property.city}
+                          </p>
+                        </div>
+                        <a
+                          href={`/property/${property._id}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-2 rounded-full border border-[#d8d9d2] px-3 py-2 text-xs font-semibold text-[#34433b]"
+                        >
+                          View guest listing <ExternalLink size={13} />
+                        </a>
+                      </div>
+                      <div className="mt-4 grid gap-4 text-xs leading-5 sm:grid-cols-2 lg:grid-cols-4">
+                        <PolicyDetail
+                          label="Rates & minimum stay"
+                          value={`₹${Number(property.price).toLocaleString("en-IN")} / ${property.priceBasis || "night"} · ${property.minimumNights || 1} night minimum${property.weekendPrice ? ` · Weekend ₹${Number(property.weekendPrice).toLocaleString("en-IN")}` : ""}`}
+                        />
+                        <PolicyDetail
+                          label="Discounts"
+                          value={`Weekly ${property.discounts?.weekly || 0}% · Monthly ${property.discounts?.monthly || 0}% · Last minute ${property.discounts?.lastMinute || 0}%`}
+                        />
+                        <PolicyDetail
+                          label="Cancellation & check-in"
+                          value={`${property.cancellationPolicy || "Flexible"} · ${property.checkInTime || "14:00"} check-in / ${property.checkOutTime || "11:00"} check-out`}
+                        />
+                        <PolicyDetail
+                          label="Extra guest pricing"
+                          value={property.extraGuestPricing?.enabled
+                            ? `₹${Number(property.extraGuestPricing.extraGuestFee || 0).toLocaleString("en-IN")} per extra guest/night`
+                            : "Not enabled"}
+                        />
+                        <PolicyDetail
+                          label="House rules"
+                          value={[
+                            rules.smoking ? "Smoking allowed" : "No smoking",
+                            rules.pets ? "Pets allowed" : "No pets",
+                            rules.parties ? "Parties allowed" : "No parties",
+                            rules.children ? "Children welcome" : "Adults only",
+                            rules.outsideGuests ? "Outside guests allowed" : "No outside guests",
+                            rules.quietHours && `Quiet hours ${rules.quietHours}`,
+                            rules.additionalRules,
+                          ].filter(Boolean).join(" · ")}
+                        />
+                        <PolicyDetail
+                          label="Safety disclosures"
+                          value={disclosures.length ? disclosures.join(", ") : "No equipment disclosed"}
+                        />
+                        <PolicyDetail label="Safety notes" value={safety.notes || "None provided"} />
+                        <PolicyDetail label="Cleaning fee" value={`₹${Number(property.cleaningFee || 0).toLocaleString("en-IN")}`} />
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        ) : activeTab === "payouts" ? (
+          <AdminPayoutManager />
         ) : activeTab === "bookings" ? (
           <BookingPanel
             direction="admin"
-            title="Booking oversight · read only"
+            title="Booking oversight & payment review"
             emptyTitle="No booking requests"
-            emptyDetail="All guest requests and host decisions are visible here. Hosts handle booking decisions."
+            emptyDetail="Guest requests, payment reports, admin verification, and host decisions are visible here. Hosts handle booking decisions after payment verification."
           />
         ) : activeTab === "properties" ? (
           <div className="mt-10 grid gap-5">
@@ -303,6 +570,12 @@ export default function AdminPage() {
                         <Detail label="Host email" value={property.ownerEmail} />
                         <Detail label="Tourism license ID" value={property.tourismLicenseId || "Not provided"} />
                         <Detail label="Cleaning fee" value={`₹${Number(property.cleaningFee || 0).toLocaleString("en-IN")}`} />
+                        <Detail label="Weekend rate" value={property.weekendPrice ? `₹${Number(property.weekendPrice).toLocaleString("en-IN")}` : "Not provided"} />
+                        <Detail label="Minimum nights" value={property.minimumNights || 1} />
+                        <Detail label="Beds" value={property.beds || 0} />
+                        <Detail label="Guest access" value={property.propertyKind || "Entire place"} />
+                        <Detail label="Check-in / check-out" value={`${property.checkInTime || "14:00"} / ${property.checkOutTime || "11:00"}`} />
+                        <Detail label="Cancellation" value={property.cancellationPolicy || "flexible"} />
                         <Detail label="Exact map pin" value={property.location?.coordinates?.join(", ") || "Not provided"} />
                         <Detail label="Public exact pin" value={property.shareExactLocation ? "Yes" : "No"} />
                       </dl>
@@ -318,6 +591,28 @@ export default function AdminPage() {
                         </div>
                       </section>
                     )}
+                    <section className="mt-5">
+                      <h3 className="text-sm font-semibold text-[#34433b]">Rates, stay rules & safety</h3>
+                      <dl className="mt-2 grid gap-x-5 gap-y-2 rounded-2xl bg-[#f7f5f1] p-4 text-xs text-[#526058] sm:grid-cols-2">
+                        <Detail label="Weekend rate" value={property.weekendPrice ? `₹${Number(property.weekendPrice).toLocaleString("en-IN")}` : "Standard rate"} />
+                        <Detail label="Minimum nights" value={property.minimumNights || 1} />
+                        <Detail label="Extra guest pricing" value={property.extraGuestPricing?.enabled ? `₹${Number(property.extraGuestPricing.extraGuestFee || 0).toLocaleString("en-IN")} per extra guest/night` : "Disabled"} />
+                        <Detail label="Discounts" value={property.discounts ? `Weekly ${property.discounts.weekly || 0}% · Monthly ${property.discounts.monthly || 0}% · Last minute ${property.discounts.lastMinute || 0}%` : "None"} />
+                        <Detail label="House rules" value={property.houseRules ? [
+                          property.houseRules.smoking ? "Smoking allowed" : "No smoking",
+                          property.houseRules.pets ? "Pets allowed" : "No pets",
+                          property.houseRules.parties ? "Parties allowed" : "No parties",
+                          property.houseRules.children ? "Children welcome" : "Adults only",
+                          property.houseRules.outsideGuests ? "Outside guests allowed" : "No outside guests",
+                          property.houseRules.quietHours && `Quiet hours: ${property.houseRules.quietHours}`,
+                          property.houseRules.additionalRules,
+                        ].filter(Boolean).join(" · ") : "No rules provided"} />
+                        <Detail label="Safety equipment" value={property.safetyRules ? Object.entries(property.safetyRules).filter(([key, enabled]) => key !== "notes" && enabled === true).map(([key]) => key.replaceAll(/([A-Z])/g, " $1")).join(", ") || "Not specified" : "Not specified"} />
+                        <Detail label="Safety notes" value={property.safetyRules?.notes || "Not provided"} />
+                        <Detail label="Cancellation policy" value={property.cancellationPolicy || "Flexible"} />
+                        <Detail label="Check-in / check-out" value={`${property.checkInTime || "14:00"} / ${property.checkOutTime || "11:00"}`} />
+                      </dl>
+                    </section>
                     <label className="mt-5 block text-xs font-semibold text-[#526058]">
                       Assign collection before approval
                       <select
@@ -382,16 +677,44 @@ export default function AdminPage() {
                   <p className="mt-2 text-sm font-semibold text-[#34433b]">
                     ₹{Number(property.price).toLocaleString("en-IN")} / {property.priceBasis || "night"}
                   </p>
+                  <div className="mt-3 flex flex-wrap gap-2 text-[11px] text-[#65716a]">
+                    <span className="rounded-full bg-[#f7f5f1] px-2.5 py-1">Minimum {property.minimumNights || 1} nights</span>
+                    <span className="rounded-full bg-[#f7f5f1] px-2.5 py-1">{property.propertyKind || "Entire place"}</span>
+                    <span className="rounded-full bg-[#f7f5f1] px-2.5 py-1">{property.cancellationPolicy || "flexible"} cancellation</span>
+                  </div>
+                  <details className="mt-4 rounded-2xl bg-[#f7f5f1] p-4">
+                    <summary className="cursor-pointer text-xs font-semibold text-[#34433b]">Review listing policies & stay settings</summary>
+                    <dl className="mt-3 grid gap-x-5 gap-y-2 text-xs text-[#526058] sm:grid-cols-2">
+                      <Detail label="Weekend rate" value={property.weekendPrice ? `₹${Number(property.weekendPrice).toLocaleString("en-IN")}` : "Standard nightly rate"} />
+                      <Detail label="Cleaning fee" value={`₹${Number(property.cleaningFee || 0).toLocaleString("en-IN")}`} />
+                      <Detail label="Capacity / beds" value={`${property.capacity || 1} guests · ${property.beds || 0} beds`} />
+                      <Detail label="Discounts" value={`Weekly ${property.discounts?.weekly || 0}% · Monthly ${property.discounts?.monthly || 0}% · Last-minute ${property.discounts?.lastMinute || 0}%`} />
+                      <Detail label="House rules" value={property.houseRules ? [
+                        property.houseRules.smoking ? "Smoking permitted" : "No smoking",
+                        property.houseRules.pets ? "Pets permitted" : "No pets",
+                        property.houseRules.parties ? "Parties permitted" : "No parties",
+                        property.houseRules.children ? "Children welcome" : "Adults only",
+                        property.houseRules.outsideGuests ? "Outside guests permitted" : "No outside guests",
+                        property.houseRules.quietHours && `Quiet hours ${property.houseRules.quietHours}`,
+                      ].filter(Boolean).join(" · ") : "No house rules submitted"} />
+                      <Detail label="Safety disclosures" value={property.safetyRules ? Object.entries(property.safetyRules).filter(([key, enabled]) => key !== "notes" && enabled).map(([key]) => key.replaceAll(/([A-Z])/g, " $1")).join(", ") || "No safety equipment disclosed" : "No safety details submitted"} />
+                      <Detail label="Safety notes" value={property.safetyRules?.notes || "None"} />
+                      <Detail label="Check-in / check-out" value={`${property.checkInTime || "14:00"} / ${property.checkOutTime || "11:00"}`} />
+                    </dl>
+                  </details>
                 </div>
-                <button
-                  type="button"
-                  disabled={busyId === property._id}
-                  onClick={() => removeMarketplaceListing(property)}
-                  className="inline-flex items-center justify-center gap-2 rounded-full border border-[#e5c6bb] px-4 py-2.5 text-sm font-semibold text-[#8d392c] transition hover:bg-[#fff1ed] disabled:opacity-50"
-                >
-                  <Trash2 size={15} />
-                  {busyId === property._id ? "Removing…" : "Remove from marketplace"}
-                </button>
+                <div className="flex flex-wrap gap-2 sm:flex-col sm:items-end">
+                  <a href={`/property/${property._id}`} target="_blank" rel="noreferrer" className="inline-flex items-center justify-center rounded-full border border-[#d8d9d2] px-4 py-2.5 text-sm font-semibold text-[#34433b]">View listing</a>
+                  <button
+                    type="button"
+                    disabled={busyId === property._id}
+                    onClick={() => removeMarketplaceListing(property)}
+                    className="inline-flex items-center justify-center gap-2 rounded-full border border-[#e5c6bb] px-4 py-2.5 text-sm font-semibold text-[#8d392c] transition hover:bg-[#fff1ed] disabled:opacity-50"
+                  >
+                    <Trash2 size={15} />
+                    {busyId === property._id ? "Removing…" : "Remove"}
+                  </button>
+                </div>
               </article>
             ))}
           </div>
@@ -442,6 +765,24 @@ function EmptyState({ title, detail }) {
   );
 }
 
+function SummaryCard({ label, value }) {
+  return (
+    <div className="rounded-2xl border border-[#e8e7e1] bg-white p-4">
+      <p className="text-xs font-medium text-[#758078]">{label}</p>
+      <p className="mt-1 text-2xl font-semibold text-[#29352f]">{value}</p>
+    </div>
+  );
+}
+
+function PolicyDetail({ label, value }) {
+  return (
+    <div className="rounded-2xl bg-[#f7f5f1] p-3">
+      <p className="font-semibold text-[#34433b]">{label}</p>
+      <p className="mt-1 break-words text-[#526058]">{value || "Not provided"}</p>
+    </div>
+  );
+}
+
 function Detail({ label, value }) {
   return (
     <div>
@@ -449,4 +790,12 @@ function Detail({ label, value }) {
       <dd className="mt-0.5 break-words">{value || "Not provided"}</dd>
     </div>
   );
+}
+
+function calendarDateLabel(value) {
+  if (!value) return "Date not provided";
+  const date = new Date(`${value}T00:00:00`);
+  return Number.isNaN(date.getTime())
+    ? value
+    : date.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 }

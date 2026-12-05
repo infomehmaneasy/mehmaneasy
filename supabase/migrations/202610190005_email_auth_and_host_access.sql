@@ -53,8 +53,11 @@ begin
     verified = excluded.verified,
     role = case
       when v_is_allowlisted_admin then 'admin'
-      when lower(excluded.email) = 'info.mehmaneasy@gmail.com'
-        and current_profile.role = 'admin' then 'guest'
+      when current_profile.role = 'admin'
+        and (
+          lower(current_profile.email) = 'info.mehmaneasy@gmail.com'
+          or lower(excluded.email) = 'info.mehmaneasy@gmail.com'
+        ) then 'guest'
       else current_profile.role
     end,
     "updatedAt" = now();
@@ -101,15 +104,33 @@ end;
 $$;
 
 update public.profiles p
-set role = 'admin',
+set role = case
+      when lower(coalesce(u.email, '')) = 'info.mehmaneasy@gmail.com'
+        and u.email_confirmed_at is not null
+        and (
+          coalesce(u.raw_app_meta_data ->> 'provider', '') = 'google'
+          or coalesce(u.raw_app_meta_data -> 'providers', '[]'::jsonb) @> '["google"]'::jsonb
+        ) then 'admin'
+      when p.role = 'admin' then 'guest'
+      else p.role
+    end,
     "updatedAt" = now()
 from auth.users u
 where p.id = u.id
-  and lower(u.email) = 'info.mehmaneasy@gmail.com'
-  and u.email_confirmed_at is not null
   and (
-    coalesce(u.raw_app_meta_data ->> 'provider', '') = 'google'
-    or coalesce(u.raw_app_meta_data -> 'providers', '[]'::jsonb) @> '["google"]'::jsonb
+    lower(coalesce(u.email, '')) = 'info.mehmaneasy@gmail.com'
+    or lower(coalesce(p.email, '')) = 'info.mehmaneasy@gmail.com'
+  )
+  and (
+    p.role = 'admin'
+    or (
+      lower(coalesce(u.email, '')) = 'info.mehmaneasy@gmail.com'
+      and u.email_confirmed_at is not null
+      and (
+        coalesce(u.raw_app_meta_data ->> 'provider', '') = 'google'
+        or coalesce(u.raw_app_meta_data -> 'providers', '[]'::jsonb) @> '["google"]'::jsonb
+      )
+    )
   );
 
 create or replace function public.create_booking_request(

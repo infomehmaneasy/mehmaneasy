@@ -65,7 +65,7 @@ export default function PropertyCard({ property, index = 0, compact = false }) {
     <motion.article
       initial={{ opacity: 0, y: 20 }}
       whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, margin: "-32px" }}
+      viewport={{ once: true, amount: 0.05 }}
       transition={{
         duration: 0.55,
         delay: (index % 4) * 0.07,

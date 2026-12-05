@@ -1,13 +1,23 @@
 import { NextResponse } from "next/server";
 import {
   getAuthenticatedSupabaseUser,
+  getSupabaseAuthUnavailableResponse,
+  getSupabaseAdmin,
   getSupabaseForRequest,
 } from "@/lib/supabaseServer";
+import {
+  notifyBookingCreated,
+  notifyBookingTransition,
+} from "@/lib/bookingNotifications";
 
 export const dynamic = "force-dynamic";
 
 function isMissingBookingsTable(error) {
   return error?.code === "42P01" || error?.code === "PGRST205";
+}
+
+function isMissingPaymentSchema(error) {
+  return ["42P01", "PGRST202", "PGRST205", "PGRST204", "42703"].includes(error?.code);
 }
 
 function isCalendarDate(value) {
@@ -20,7 +30,7 @@ function isCalendarDate(value) {
 export async function GET(req) {
   try {
     const supabase = getSupabaseForRequest(req);
-    const user = await getAuthenticatedSupabaseUser(req, supabase);
+    const user = await getAuthenticatedSupabaseUser(req);
     if (!user) return NextResponse.json({ error: "Sign in to view bookings." }, { status: 401 });
 
     const { data: profile, error: profileError } = await supabase
@@ -49,13 +59,15 @@ export async function GET(req) {
     const rows = bookings || [];
     const propertyIds = [...new Set(rows.map((booking) => booking.property_id))];
     const visibleParticipantRows = rows.filter((booking) =>
-      profile.role === "admin" || ["confirmed", "completed"].includes(booking.status)
+      profile.role === "admin" ||
+      (profile.role === "guest" && ["confirmed", "completed"].includes(booking.status))
     );
     const participantIds = [...new Set(
       visibleParticipantRows.flatMap((booking) => [booking.host_id, booking.guest_id])
     )];
     const bookingIds = rows.map((booking) => booking.id);
-    const [propertyResult, privateResult, contactsResult, profilesResult] = await Promise.all([
+    const contactClient = profile.role === "host" ? getSupabaseAdmin() : supabase;
+    const [propertyResult, privateResult, contactsResult, profilesResult, paymentResult] = await Promise.all([
       propertyIds.length
         ? supabase
             .from("properties")
@@ -71,21 +83,35 @@ export async function GET(req) {
             .in("propertyId", propertyIds)
         : Promise.resolve({ data: [], error: null }),
       bookingIds.length
-        ? supabase.from("booking_private").select("*").in("booking_id", bookingIds)
+        ? contactClient.from("booking_private").select("*").in("booking_id", bookingIds)
         : Promise.resolve({ data: [], error: null }),
       participantIds.length
         ? supabase.from("profiles").select("id,name,email,phone").in("id", participantIds)
+        : Promise.resolve({ data: [], error: null }),
+      bookingIds.length && profile.role !== "host"
+        ? supabase
+            .from("booking_payment_submissions")
+            .select("id,booking_id,amount,transaction_reference,status,admin_note,submitted_at,refund_reference,refunded_at")
+            .in("booking_id", bookingIds)
+            .order("submitted_at", { ascending: false })
         : Promise.resolve({ data: [], error: null }),
     ]);
     if (propertyResult.error) throw propertyResult.error;
     if (privateResult.error) throw privateResult.error;
     if (contactsResult.error) throw contactsResult.error;
     if (profilesResult.error) throw profilesResult.error;
+    if (paymentResult.error) throw paymentResult.error;
 
     const properties = new Map((propertyResult.data || []).map((property) => [property.id, property]));
     const privateData = new Map((privateResult.data || []).map((data) => [data.propertyId, data]));
     const bookingContacts = new Map((contactsResult.data || []).map((data) => [data.booking_id, data]));
     const profiles = new Map((profilesResult.data || []).map((item) => [item.id, item]));
+    const paymentSubmissions = new Map();
+    for (const submission of paymentResult.data || []) {
+      if (!paymentSubmissions.has(submission.booking_id)) {
+        paymentSubmissions.set(submission.booking_id, submission);
+      }
+    }
     return NextResponse.json({
       bookings: rows.map((booking) => {
         const confirmed = ["confirmed", "completed"].includes(booking.status);
@@ -95,8 +121,11 @@ export async function GET(req) {
           : null;
         const guestContact = bookingContacts.get(booking.id);
         const host = profiles.get(booking.host_id) || null;
+        const hostRequest = profile.role === "host";
+        const bookingData = { ...booking };
+        if (hostRequest) delete bookingData.guest_phone;
         return {
-          ...booking,
+          ...bookingData,
           direction: booking.guest_id === user.id ? "guest" : booking.host_id === user.id ? "host" : "admin",
           property: property && {
             ...property,
@@ -113,14 +142,25 @@ export async function GET(req) {
             guest: {
               name: guestContact.guest_name,
               email: guestContact.guest_email,
-              phone: guestContact.guest_phone,
+              ...(!hostRequest ? { phone: guestContact.guest_phone } : {}),
             },
           } : {}),
+          ...(paymentSubmissions.has(booking.id)
+            ? { paymentSubmission: paymentSubmissions.get(booking.id) }
+            : {}),
         };
       }),
     });
   } catch (error) {
     console.error("Error loading booking requests:", error);
+    const authUnavailable = getSupabaseAuthUnavailableResponse(error);
+    if (authUnavailable) return authUnavailable;
+    if (isMissingPaymentSchema(error)) {
+      return NextResponse.json(
+        { error: "Booking payment review is not initialized. Apply supabase/migrations/202612020002_manual_booking_payment_review.sql." },
+        { status: 503 }
+      );
+    }
     return NextResponse.json({ error: "Unable to load booking requests." }, { status: 500 });
   }
 }
@@ -128,7 +168,7 @@ export async function GET(req) {
 export async function POST(req) {
   try {
     const supabase = getSupabaseForRequest(req);
-    const user = await getAuthenticatedSupabaseUser(req, supabase);
+    const user = await getAuthenticatedSupabaseUser(req);
     if (!user) return NextResponse.json({ error: "Sign in to request a booking." }, { status: 401 });
 
     const payload = await req.json();
@@ -167,6 +207,9 @@ export async function POST(req) {
         "guest count exceeds",
         "cannot request your own",
         "no longer active",
+        "minimum stay of",
+        "marked unavailable",
+        "already booked on an external calendar",
       ];
       if (knownErrors.some((message) => error.message.includes(message))) {
         return NextResponse.json({ error: error.message }, { status: 400 });
@@ -179,9 +222,12 @@ export async function POST(req) {
       }
       throw error;
     }
-    return NextResponse.json({ booking }, { status: 201 });
+    const notificationSent = await notifyBookingCreated(booking);
+    return NextResponse.json({ booking, notificationSent }, { status: 201 });
   } catch (error) {
     console.error("Error creating booking request:", error);
+    const authUnavailable = getSupabaseAuthUnavailableResponse(error);
+    if (authUnavailable) return authUnavailable;
     return NextResponse.json({ error: "Unable to submit this booking request." }, { status: 500 });
   }
 }
@@ -189,7 +235,7 @@ export async function POST(req) {
 export async function PATCH(req) {
   try {
     const supabase = getSupabaseForRequest(req);
-    const user = await getAuthenticatedSupabaseUser(req, supabase);
+    const user = await getAuthenticatedSupabaseUser(req);
     if (!user) return NextResponse.json({ error: "Sign in to update a booking." }, { status: 401 });
     const payload = await req.json();
     const bookingId = typeof payload.bookingId === "string" ? payload.bookingId : "";
@@ -220,15 +266,33 @@ export async function PATCH(req) {
         "overlap another confirmed",
         "completed after its check-out",
         "1000 characters",
+        "admin must verify",
+        "no longer active",
       ];
       if (knownErrors.some((message) => error.message.includes(message))) {
         return NextResponse.json({ error: error.message }, { status: 400 });
       }
       throw error;
     }
-    return NextResponse.json({ booking });
+    let responseBooking = booking;
+    if (booking.host_id === user.id) {
+      const { data: profile, error: profileError } = await supabase
+        .from("profiles")
+        .select("role")
+        .eq("id", user.id)
+        .maybeSingle();
+      if (profileError) throw profileError;
+      if (profile?.role === "host") {
+        responseBooking = { ...booking };
+        delete responseBooking.guest_phone;
+      }
+    }
+    const notificationSent = await notifyBookingTransition(booking, action, user.id);
+    return NextResponse.json({ booking: responseBooking, notificationSent });
   } catch (error) {
     console.error("Error updating booking request:", error);
+    const authUnavailable = getSupabaseAuthUnavailableResponse(error);
+    if (authUnavailable) return authUnavailable;
     return NextResponse.json({ error: "Unable to update this booking request." }, { status: 500 });
   }
 }

@@ -93,12 +93,18 @@ export default function Navbar() {
     setMobileSearchOpen(false);
   }
 
-  const isLight = theme !== "dark";
+  const isHostPanel = pathname === "/post" || (
+    pathname === "/dashboard" &&
+    (activeMode === "host" || profile?.role === "host" || profile?.role === "admin")
+  );
+  const isAdminPanel = pathname === "/admin";
+  const isLight = theme !== "dark" || isHostPanel || isAdminPanel;
+  const canSeeDecorStudio = profile?.role === "host" || profile?.role === "admin";
   const links = [
-    { href: "/", label: "All" },
-    { href: "/properties", label: "Stays" },
-    { href: "/experiences", label: "Experiences" },
-    { href: "/decor-studio", label: "Décor Studio" },
+    { href: "/", label: "All", icon: "/nav-all.png", iconClassName: "h-9 w-7" },
+    { href: "/properties", label: "Stays", icon: "/nav-stays.png", iconClassName: "h-8 w-9" },
+    { href: "/experiences", label: "Experiences", icon: "/nav-experiences.png", iconClassName: "h-8 w-9" },
+    ...(canSeeDecorStudio ? [{ href: "/decor-studio", label: "Décor Studio" }] : []),
     { href: "/about", label: "Our story" },
   ];
 
@@ -117,24 +123,21 @@ export default function Navbar() {
           className="flex shrink-0 items-center gap-2.5"
         >
           <img
-            src="/logo.png"
-            alt=""
-            className={`${scrolled ? "h-8 w-8" : "h-9 w-9"} rounded-xl object-contain transition-[height,width] duration-300 ease-out`}
+            src="/logo%20without%20bg.png"
+            alt="Mehmaan Easy"
+            className={`${scrolled ? "h-11 w-8" : "h-[68px] w-12"} object-contain transition-[height,width] duration-300 ease-out ${isLight ? "brightness-0 opacity-80" : ""}`}
           />
-          <span className="hidden text-[17px] font-semibold tracking-[-0.04em] sm:inline">
-            mehmaan<span className="text-[#bd604a]">easy</span>
-          </span>
         </Link>
 
         {!scrolled && (
             <nav
-              className="hidden items-center gap-7 md:flex"
+              className="hidden items-center gap-5 xl:flex"
             >
               {links.map((link) => (
                 <Link
                   key={link.href}
                   href={link.href}
-                  className={`text-sm font-medium transition-colors ${
+                  className={`inline-flex items-center gap-2 text-sm font-medium transition-colors ${
                     pathname === link.href
                       ? isLight
                         ? "text-[#bd604a]"
@@ -144,6 +147,14 @@ export default function Navbar() {
                         : "text-white/85 hover:text-white"
                   }`}
                 >
+                  {link.icon && (
+                    <img
+                      src={link.icon}
+                      alt=""
+                      aria-hidden="true"
+                      className={`${link.iconClassName} shrink-0 object-contain`}
+                    />
+                  )}
                   {link.label}
                 </Link>
               ))}
@@ -170,7 +181,7 @@ export default function Navbar() {
             </button>
         )}
 
-        <div className="hidden items-center gap-3 md:flex">
+        <div className="hidden items-center gap-3 xl:flex">
           {!scrolled && (
             <button
               type="button"
@@ -191,19 +202,21 @@ export default function Navbar() {
             <Search size={15} />
             Plan your stay
           </button>
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
-            title={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
-            className={`flex h-10 w-10 items-center justify-center rounded-full border transition ${
-              isLight
-                ? "border-[#e0e1dc] text-[#3c4941] hover:bg-[#f4f2ed]"
-                : "border-white/35 text-white hover:bg-white/10"
-            }`}
-          >
-            {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
-          </button>
+          {!isHostPanel && !isAdminPanel && (
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
+              title={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
+              className={`flex h-10 w-10 items-center justify-center rounded-full border transition ${
+                isLight
+                  ? "border-[#e0e1dc] text-[#3c4941] hover:bg-[#f4f2ed]"
+                  : "border-white/35 text-white hover:bg-white/10"
+              }`}
+            >
+              {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
+            </button>
+          )}
           {user ? (
           <button
             type="button"
@@ -315,18 +328,20 @@ export default function Navbar() {
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2 md:hidden">
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
-            title={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
-            className={`flex ${scrolled ? "h-9 w-9" : "h-10 w-10"} items-center justify-center rounded-full border transition-[height,width] duration-300 ease-out ${
-              isLight ? "border-[#e0e1dc]" : "border-white/35"
-            }`}
-          >
-            {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
-          </button>
+        <div className="flex shrink-0 items-center gap-2 xl:hidden">
+          {!isHostPanel && (
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
+              title={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
+              className={`flex ${scrolled ? "h-9 w-9" : "h-10 w-10"} items-center justify-center rounded-full border transition-[height,width] duration-300 ease-out ${
+                isLight ? "border-[#e0e1dc]" : "border-white/35"
+              }`}
+            >
+              {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setMobileSearchOpen(true)}
@@ -456,17 +471,25 @@ export default function Navbar() {
               type="button"
               aria-label="Close navigation menu"
               onClick={() => setOpen(false)}
-              className="fixed inset-0 -z-10 bg-black/20 md:hidden"
+              className="fixed inset-0 -z-10 bg-black/20 xl:hidden"
             />
             <nav
-              className="mx-auto mt-2 max-w-[1440px] rounded-3xl border border-[#e8e8e3] bg-white p-3 text-[#27332d] shadow-[0_16px_40px_rgba(26,38,31,0.18)] md:hidden"
+              className="mx-auto mt-2 max-w-[1440px] rounded-3xl border border-[#e8e8e3] bg-white p-3 text-[#27332d] shadow-[0_16px_40px_rgba(26,38,31,0.18)] xl:hidden"
             >
               {links.map((link) => (
                 <Link
                   key={link.href}
                   href={link.href}
-                  className="block rounded-xl px-4 py-3 text-sm font-medium transition hover:bg-[#f7f5f1]"
+                  className="flex items-center gap-3 rounded-xl px-4 py-2 text-sm font-medium transition hover:bg-[#f7f5f1]"
                 >
+                  {link.icon && (
+                    <img
+                      src={link.icon}
+                      alt=""
+                      aria-hidden="true"
+                      className={`${link.iconClassName} shrink-0 object-contain`}
+                    />
+                  )}
                   {link.label}
                 </Link>
               ))}

@@ -12,7 +12,7 @@ const GROUP_LABELS = [
 ];
 
 export default function AdminSiteMediaManager() {
-  const { getAccessToken } = useAuth();
+  const { user, fetchWithAuth } = useAuth();
   const [media, setMedia] = useState(DEFAULT_SITE_MEDIA);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -27,10 +27,7 @@ export default function AdminSiteMediaManager() {
       setLoading(true);
       setError("");
       try {
-        const token = await getAccessToken();
-        const response = await fetch("/api/admin/site-media", {
-          headers: { Authorization: `Bearer ${token}` },
-        });
+        const response = await fetchWithAuth("/api/admin/site-media");
         const data = await response.json();
         if (!response.ok) {
           const migrationHint = data.migrationRequired
@@ -49,7 +46,7 @@ export default function AdminSiteMediaManager() {
     return () => {
       active = false;
     };
-  }, [getAccessToken]);
+  }, [fetchWithAuth]);
 
   function updateImage(group, name, value) {
     setMedia((current) => ({
@@ -121,13 +118,9 @@ export default function AdminSiteMediaManager() {
     setMedia(updatedMedia);
     setNewCity("");
     try {
-      const token = await getAccessToken();
-      const response = await fetch("/api/admin/site-media", {
+      const response = await fetchWithAuth("/api/admin/site-media", {
         method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ media: updatedMedia }),
       });
       const data = await response.json();
@@ -158,8 +151,6 @@ export default function AdminSiteMediaManager() {
     setError("");
     setMessage("");
     try {
-      const { data: { user }, error: userError } = await supabase.auth.getUser();
-      if (userError) throw userError;
       if (!user) throw new Error("Sign in with the admin account before uploading images.");
       const extension = file.name.split(".").pop()?.replace(/[^a-zA-Z0-9]/g, "") || "jpg";
       const path = `${user.id}/${crypto.randomUUID()}.${extension}`;
@@ -182,13 +173,9 @@ export default function AdminSiteMediaManager() {
     setError("");
     setMessage("");
     try {
-      const token = await getAccessToken();
-      const response = await fetch("/api/admin/site-media", {
+      const response = await fetchWithAuth("/api/admin/site-media", {
         method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ media }),
       });
       const data = await response.json();

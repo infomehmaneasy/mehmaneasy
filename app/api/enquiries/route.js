@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import nodemailer from "nodemailer";
 import { getSupabaseForRequest } from "@/lib/supabaseServer";
 import { getSupportEmail } from "@/lib/support";
+import { isGmailApiConfigured, sendGmailMessage } from "@/lib/gmailApi";
 
 export const dynamic = "force-dynamic";
 
@@ -83,14 +83,8 @@ export async function POST(req) {
     if (enquiryError) throw enquiryError;
 
     let notificationSent = false;
-    const mailUser = process.env.GMAIL_EMAIL;
-    const mailPassword = process.env.GMAIL_APP_PASSWORD;
-    if (mailUser && mailPassword) {
+    if (isGmailApiConfigured()) {
       try {
-        const transporter = nodemailer.createTransport({
-          service: "gmail",
-          auth: { user: mailUser, pass: mailPassword },
-        });
         const safeName = escapeHtml(buyerName);
         const safeEmail = escapeHtml(buyerEmail);
         const safePhone = escapeHtml(buyerPhone);
@@ -99,11 +93,11 @@ export async function POST(req) {
         const safeLink = propertyLink
           ? `<p><a href="${escapeHtml(propertyLink)}">View stay details</a></p>`
           : "";
-        await transporter.sendMail({
-          from: `Mehmaan Easy <${mailUser}>`,
+        await sendGmailMessage({
           to: supportEmail,
           replyTo: buyerEmail,
           subject: `Guest question about ${property.title}`,
+          text: `${buyerName} asked about ${property.title} in ${property.city}.\n\n${buyerEmail}\n${buyerPhone}\n\n${message || "Please share more information about this stay."}${propertyLink ? `\n\nView stay details: ${propertyLink}` : ""}`,
           html: brandedEmail({
             title: "A guest has a question",
             bodyHtml: `<p><strong>${safeName}</strong> asked about <strong>${safeTitle}</strong> in ${escapeHtml(property.city)}.</p>
@@ -113,8 +107,13 @@ export async function POST(req) {
         });
         notificationSent = true;
       } catch (mailError) {
-        console.error("Guest enquiry saved, but support email notification failed:", mailError);
+        console.error("Guest enquiry saved, but support email notification failed:", {
+          code: mailError?.code,
+          name: mailError?.name,
+        });
       }
+    } else {
+      console.error("Guest enquiry was saved, but Gmail API OAuth is not configured.");
     }
 
     return NextResponse.json({ success: true, notificationSent }, { status: 201 });

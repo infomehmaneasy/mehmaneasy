@@ -7,9 +7,11 @@ import { isSupabaseConfigured } from "@/lib/supabase";
 import Footer from "@/components/Footer";
 import { useEffect } from "react";
 import Lenis from "lenis";
+import { usePathname } from "next/navigation";
 
 export default function AppShell({ children }) {
   const [ready, setReady] = useState(false);
+  const pathname = usePathname();
 
   useEffect(() => {
     if (ready) {
@@ -19,14 +21,16 @@ export default function AppShell({ children }) {
         smoothWheel: true,
       });
 
+      let rafId;
       function raf(time) {
         lenis.raf(time);
-        requestAnimationFrame(raf);
+        rafId = requestAnimationFrame(raf);
       }
 
-      requestAnimationFrame(raf);
+      rafId = requestAnimationFrame(raf);
 
       return () => {
+        cancelAnimationFrame(rafId);
         lenis.destroy();
       };
     }
@@ -36,12 +40,14 @@ export default function AppShell({ children }) {
     return <SupabaseSetupNotice />;
   }
 
+  const showFooter = pathname !== "/dashboard" && pathname !== "/post" && pathname !== "/admin";
+
   return (
     <>
       <LoadingScreen onDone={() => setReady(true)} />
       <div style={{ opacity: ready ? 1 : 0, transition: "opacity 0.4s ease" }} className="flex flex-col min-h-screen">
         <div className="flex-grow">{children}</div>
-        <Footer />
+        {showFooter && <Footer />}
       </div>
     </>
   );

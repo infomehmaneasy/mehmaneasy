@@ -490,7 +490,7 @@ export default function PropertiesListingPage() {
                     key={p.id || idx}
                     initial={{ opacity: 0, y: 15 }}
                     whileInView={{ opacity: 1, y: 0 }}
-                    viewport={{ once: true }}
+                    viewport={{ once: true, amount: 0.05 }}
                     transition={{ duration: 0.5, delay: (idx % 3) * 0.05 }}
                   >
                     <PropertyCard property={p} index={idx} compact />

@@ -70,7 +70,7 @@ export default function LoginPage() {
             <div className="absolute -bottom-20 -right-12 h-72 w-72 rounded-full border border-white/10" />
             <div className="absolute -bottom-10 -right-2 h-52 w-52 rounded-full border border-white/10" />
             <div className="relative">
-              <img src="/logo.png" alt="" className="mb-8 h-12 w-12 rounded-2xl bg-white/95 p-1" />
+              <img src="/logo-mark.png" alt="" className="mb-8 h-14 w-14 rounded-2xl object-cover" />
               <p className="text-[11px] font-600 uppercase tracking-[0.3em] text-[#e5c970]">Welcome back</p>
               <h2 className="mt-4 max-w-sm font-display text-4xl font-700 leading-tight text-white">
                 Your next memorable stay is closer than you think.

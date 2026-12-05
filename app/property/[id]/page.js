@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import PropertyMap from "@/components/PropertyMap";
+import BookingPaymentCard from "@/components/BookingPaymentCard";
 import { useAuth } from "@/context/AuthContext";
 import { openTawkChat } from "@/components/TawkChatWidget";
 
@@ -36,6 +37,7 @@ export default function PropertyDetailPage() {
   const [requestingBooking, setRequestingBooking] = useState(false);
   const [bookingError, setBookingError] = useState("");
   const [bookingResult, setBookingResult] = useState(null);
+  const [bookingNotificationSent, setBookingNotificationSent] = useState(false);
   const [hasBookedProperty, setHasBookedProperty] = useState(false);
   const [similarProperties, setSimilarProperties] = useState([]);
   const [similarLoading, setSimilarLoading] = useState(true);
@@ -178,8 +180,34 @@ export default function PropertyDetailPage() {
       : 0;
   const nightlyRate = Number(property.price);
   const cleaningFee = Number(property.cleaningFee) || 0;
-  const accommodationTotal = nights * nightlyRate;
-  const estimatedTotal = accommodationTotal + cleaningFee;
+  const guestPricing = property.extraGuestPricing || {};
+  const extraGuestPerNight = guestPricing.enabled
+    ? Math.max(0, guests - Number(guestPricing.baseGuests || 1)) * Number(guestPricing.extraGuestFee || 0)
+    : 0;
+  const nightlyAmounts = checkIn && checkOut && tripDatesValid
+    ? Array.from({ length: nights }, (_, index) => {
+      const date = new Date(`${checkIn}T00:00:00Z`);
+      date.setUTCDate(date.getUTCDate() + index);
+      const weekendRate = Number(property.weekendPrice);
+      return date.getUTCDay() === 0 || date.getUTCDay() === 6
+        ? weekendRate > 0 ? weekendRate : nightlyRate
+        : nightlyRate;
+    })
+    : [];
+  const accommodationTotal = nightlyAmounts.reduce((total, rate) => total + rate, 0);
+  const extraGuestTotal = extraGuestPerNight * nights;
+  const discounts = property.discounts || {};
+  const stayDiscount = nights >= 28
+    ? Number(discounts.monthly || 0)
+    : nights >= 7 ? Number(discounts.weekly || 0) : 0;
+  const lastMinuteDiscount = checkIn && checkIn <= new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10)
+    ? Number(discounts.lastMinute || 0)
+    : 0;
+  const discountPercent = Math.max(stayDiscount, lastMinuteDiscount);
+  const discountTotal = Math.round((accommodationTotal + extraGuestTotal) * discountPercent) / 100;
+  const estimatedTotal = accommodationTotal + extraGuestTotal - discountTotal + cleaningFee;
+  const minimumNights = Number(property.minimumNights || 1);
+  const meetsMinimumStay = nights === 0 || nights >= minimumNights;
   const canRequestBooking = priceBasis === "night";
   async function submitBookingRequest(event) {
     event.preventDefault();
@@ -216,6 +244,7 @@ export default function PropertyDetailPage() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to request this stay.");
       setBookingResult(data.booking);
+      setBookingNotificationSent(data.notificationSent === true);
       setHasBookedProperty(true);
     } catch (requestError) {
       setBookingError(requestError.message || "Unable to request this stay.");
@@ -408,6 +437,12 @@ export default function PropertyDetailPage() {
                   <span className="inline-flex items-center gap-1.5">
                     <Bath size={16} /> {property.bathrooms || 0} bathrooms
                   </span>
+                  {Number(property.beds) > 0 && (
+                    <span className="inline-flex items-center gap-1.5">
+                      <BedDouble size={16} /> {property.beds} beds
+                    </span>
+                  )}
+                  {property.propertyKind && <span>{property.propertyKind}</span>}
                 </div>
               </div>
 
@@ -431,6 +466,39 @@ export default function PropertyDetailPage() {
                   </div>
                 </div>
               )}
+
+              <div className="border-b border-[#e8e7e1] py-7">
+                <h2 className="text-lg font-semibold">House rules & safety</h2>
+                <div className="mt-4 grid gap-3 text-sm text-[#526058] sm:grid-cols-2">
+                  <p><strong>Check-in:</strong> {property.checkInTime || "14:00"}</p>
+                  <p><strong>Check-out:</strong> {property.checkOutTime || "11:00"}</p>
+                  <p><strong>Quiet hours:</strong> {property.houseRules?.quietHours || "Not specified"}</p>
+                  <p><strong>Smoking:</strong> {property.houseRules?.smoking ? "Allowed" : "Not allowed"}</p>
+                  <p><strong>Pets:</strong> {property.houseRules?.pets || property.petFriendly ? "Allowed" : "Not allowed"}</p>
+                  <p><strong>Parties:</strong> {property.houseRules?.parties ? "Allowed" : "Not allowed"}</p>
+                  <p><strong>Children:</strong> {property.houseRules?.children === false ? "Not suitable" : "Welcome"}</p>
+                  <p><strong>Outside guests:</strong> {property.houseRules?.outsideGuests ? "Allowed" : "Not allowed"}</p>
+                </div>
+                {property.houseRules?.additionalRules && <p className="mt-4 whitespace-pre-line text-sm leading-6 text-[#65716a]">{property.houseRules.additionalRules}</p>}
+                <h3 className="mt-5 text-sm font-semibold">Safety information</h3>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {Object.entries(property.safetyRules || {})
+                    .filter(([key, enabled]) => key !== "notes" && enabled === true)
+                    .map(([key]) => (
+                      <span key={key} className="rounded-full bg-[#edf5ef] px-3 py-1.5 text-xs text-[#376247]">
+                        {key.replaceAll(/([A-Z])/g, " $1")}
+                      </span>
+                    ))}
+                  {!Object.entries(property.safetyRules || {}).some(([key, enabled]) => key !== "notes" && enabled === true) && (
+                    <span className="text-xs text-[#758078]">No safety equipment has been specified.</span>
+                  )}
+                </div>
+                {property.safetyRules?.notes && <p className="mt-3 text-sm leading-6 text-[#65716a]">{property.safetyRules.notes}</p>}
+                <h3 className="mt-5 text-sm font-semibold">Cancellation policy</h3>
+                <p className="mt-2 text-sm leading-6 text-[#65716a]">
+                  {{ flexible: "Flexible · full refund until 1 day before check-in.", moderate: "Moderate · full refund until 5 days before check-in.", strict: "Strict · partial refund for early cancellations.", "non-refundable": "Non-refundable after the booking is confirmed." }[property.cancellationPolicy || "flexible"]}
+                </p>
+              </div>
 
               <div className="py-7">
                 <h2 className="text-lg font-semibold">Location</h2>
@@ -458,7 +526,7 @@ export default function PropertyDetailPage() {
                 </span>
               </p>
               <p className="mt-2 text-xs text-[#758078]">
-                Final taxes, fees, and payment terms are not yet available online.
+                A 70% deposit is paid to the admin by UPI and manually verified before host approval.
               </p>
               <div className="mt-5 grid grid-cols-2 gap-2">
                 <label className="rounded-xl border border-[#dedfd8] p-3 text-[10px] font-semibold uppercase tracking-wide text-[#65716a]">
@@ -507,6 +575,11 @@ export default function PropertyDetailPage() {
               {(checkIn && !checkOut) || (!checkIn && checkOut) ? (
                 <p className="mt-3 text-xs text-[#8b5a18]">Choose both dates to request a stay.</p>
               ) : null}
+              {nights > 0 && !meetsMinimumStay && (
+                <p className="mt-3 text-xs text-[#a1392d]">
+                  This stay requires at least {minimumNights} nights.
+                </p>
+              )}
               {nights > 0 && priceBasis === "night" && (
                 <div
                   aria-label="Estimated price breakdown"
@@ -514,11 +587,22 @@ export default function PropertyDetailPage() {
                 >
                   <div className="flex justify-between gap-3">
                     <span>
-                      ₹{nightlyRate.toLocaleString("en-IN")} × {nights}{" "}
-                      {nights === 1 ? "night" : "nights"}
+                      Accommodation · {nights} {nights === 1 ? "night" : "nights"}
                     </span>
                     <span>₹{accommodationTotal.toLocaleString("en-IN")}</span>
                   </div>
+                  {extraGuestTotal > 0 && (
+                    <div className="flex justify-between gap-3">
+                      <span>Additional guest charges</span>
+                      <span>₹{extraGuestTotal.toLocaleString("en-IN")}</span>
+                    </div>
+                  )}
+                  {discountTotal > 0 && (
+                    <div className="flex justify-between gap-3 text-[#376247]">
+                      <span>Stay discount ({discountPercent}%)</span>
+                      <span>−₹{discountTotal.toLocaleString("en-IN")}</span>
+                    </div>
+                  )}
                   {cleaningFee > 0 && (
                     <div className="flex justify-between gap-3">
                       <span>Cleaning fee</span>
@@ -542,8 +626,7 @@ export default function PropertyDetailPage() {
                     })}</span>
                   </div>
                   <p className="border-t border-[#e1dfd8] pt-2 leading-5 text-[#758078]">
-                    Estimate only, before taxes and platform fees. Booking and
-                    payments are not enabled; your dates are not reserved.
+                    Estimate only. The final deposit is calculated on the server when you submit. UPI is a manual transfer, not a payment gateway.
                   </p>
                 </div>
               )}
@@ -573,10 +656,10 @@ export default function PropertyDetailPage() {
                   {user ? (
                     <button
                       type="submit"
-                      disabled={requestingBooking || !datesAreFuture}
+                      disabled={requestingBooking || !datesAreFuture || !meetsMinimumStay}
                       className="w-full rounded-full bg-[#bd604a] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#a94d39] disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      {requestingBooking ? "Sending request…" : "Request to book · no payment"}
+                      {requestingBooking ? "Sending request…" : "Request to book"}
                     </button>
                   ) : (
                     <Link
@@ -587,8 +670,7 @@ export default function PropertyDetailPage() {
                     </Link>
                   )}
                   <p className="text-center text-xs leading-5 text-[#758078]">
-                    The host must confirm the request. Nothing is charged online;
-                    if confirmed, payment is arranged directly at check-in.
+                    After requesting, pay the 70% deposit to the admin by UPI. The admin verifies it before the host can approve.
                   </p>
                 </form>
               )}
@@ -617,7 +699,12 @@ export default function PropertyDetailPage() {
                     Wonderful choice! Your request is on its way.
                   </h3>
                   <p className="mt-2 text-sm leading-6 text-white/80">
-                    The host will review your dates. We&apos;ll show their response in your trips. No payment has been collected, and your stay is not confirmed yet.
+                    Your request is saved. The admin must verify your UPI deposit before the host can make a final decision. Your stay is not confirmed yet.
+                  </p>
+                  <p className="mt-2 text-xs leading-5 text-white/70">
+                    {bookingNotificationSent
+                      ? "Email notifications were sent to you, the host and the admin."
+                      : "Your request is saved, but email delivery could not be confirmed. The host and admin can still review it in their dashboards."}
                   </p>
                   <ol
                     aria-label="Request progress"
@@ -625,27 +712,39 @@ export default function PropertyDetailPage() {
                   >
                     <li className="flex flex-col items-center gap-2 text-center text-[10px] font-semibold leading-4 text-white sm:flex-row sm:justify-center sm:text-xs">
                       <CheckCircle size={18} className="shrink-0 text-[#b6dfc2]" />
-                      <span>Request sent</span>
+                      <span>Request saved</span>
                     </li>
                     <li className="flex flex-col items-center gap-2 text-center text-[10px] font-medium leading-4 text-white/75 sm:flex-row sm:justify-center sm:text-xs">
                       <Clock3 size={18} className="shrink-0 text-white/65" />
-                      <span>Host review</span>
+                      <span>Admin verifies</span>
                     </li>
                     <li className="flex flex-col items-center gap-2 text-center text-[10px] font-medium leading-4 text-white/75 sm:flex-row sm:justify-center sm:text-xs">
                       <CalendarDays size={18} className="shrink-0 text-white/65" />
-                      <span>Stay confirmed</span>
+                      <span>Host decision</span>
                     </li>
                   </ol>
                   <p className="mt-4 text-xs font-medium text-white/75">
                     Request reference · {bookingResult.id.slice(0, 8)}
                   </p>
                   <Link
-                    href="/dashboard"
+                    href="#booking-payment-options"
                     className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-full bg-white px-5 py-3 text-sm font-semibold text-[#173b36] transition hover:bg-[#eaf3ec] sm:w-auto"
+                  >
+                    Choose a UPI app
+                  </Link>
+                  <Link
+                    href="/dashboard"
+                    className="mt-3 inline-flex min-h-10 items-center justify-center rounded-full border border-white/35 px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-white/10 sm:ml-3"
                   >
                     Track your request
                   </Link>
                 </motion.div>
+              )}
+              {bookingResult && (
+                <BookingPaymentCard
+                  booking={bookingResult}
+                  onUpdated={(updatedBooking) => setBookingResult(updatedBooking)}
+                />
               )}
               {!canRequestBooking && (
                 <p className="mt-4 text-xs leading-5 text-[#758078]">
@@ -664,7 +763,7 @@ export default function PropertyDetailPage() {
               </button>
               <div className="mt-5 flex items-start gap-2 border-t border-[#eeeeea] pt-4 text-xs leading-5 text-[#65716a]">
                 <Heart size={15} className="mt-0.5 shrink-0 text-[#bd604a]" />
-                A booking request does not reserve the dates. The host confirms availability.
+                A request does not reserve dates. The admin verifies the deposit first, then the host confirms availability.
               </div>
             </aside>
           </div>

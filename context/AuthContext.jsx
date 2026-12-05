@@ -12,6 +12,7 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
   const profileRequest = useRef(0);
   const profileUserId = useRef(null);
+  const refreshPromise = useRef(null);
 
   const fetchProfile = useCallback(async (session) => {
     if (!session?.access_token) return null;
@@ -25,13 +26,50 @@ export function AuthProvider({ children }) {
     return { ...data, verified: Boolean(session.user.email_confirmed_at) };
   }, []);
 
+  const refreshAccessToken = useCallback(() => {
+    if (!supabase) throw new Error("Supabase is not configured.");
+    if (!refreshPromise.current) {
+      refreshPromise.current = supabase.auth.refreshSession()
+        .then(({ data, error }) => {
+          if (error) throw error;
+          if (!data.session?.access_token) {
+            throw new Error("Your sign-in has expired. Please sign in again.");
+          }
+          return data.session.access_token;
+        })
+        .finally(() => {
+          refreshPromise.current = null;
+        });
+    }
+    return refreshPromise.current;
+  }, []);
+
   const getAccessToken = useCallback(async () => {
     if (!supabase) throw new Error("Supabase is not configured.");
     const { data, error } = await supabase.auth.getSession();
     if (error) throw error;
-    if (!data.session?.access_token) throw new Error("Please sign in again.");
-    return data.session.access_token;
-  }, []);
+    const session = data.session;
+    if (!session?.access_token) throw new Error("Please sign in again.");
+    if (session.expires_at && session.expires_at <= Math.floor(Date.now() / 1000) + 60) {
+      return refreshAccessToken();
+    }
+    return session.access_token;
+  }, [refreshAccessToken]);
+
+  const fetchWithAuth = useCallback(async (url, options = {}) => {
+    const send = (token) => fetch(url, {
+      ...options,
+      headers: { ...options.headers, Authorization: `Bearer ${token}` },
+    });
+    let response = await send(await getAccessToken());
+    if (response.status !== 401) return response;
+
+    response = await send(await refreshAccessToken());
+    if (response.status === 401) {
+      throw new Error("Your sign-in has expired. Please sign in again.");
+    }
+    return response;
+  }, [getAccessToken, refreshAccessToken]);
 
   useEffect(() => {
     if (!isSupabaseConfigured) {
@@ -41,6 +79,10 @@ export function AuthProvider({ children }) {
 
     let mounted = true;
     const { data: subscription } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "TOKEN_REFRESHED" && session?.user?.id === profileUserId.current) {
+        setLoading(false);
+        return;
+      }
       const requestId = ++profileRequest.current;
       setUser(session?.user || null);
       if (!session) {
@@ -54,9 +96,6 @@ export function AuthProvider({ children }) {
         setProfile(null);
         setProfileError("");
         setLoading(true);
-      } else if (event === "TOKEN_REFRESHED") {
-        setLoading(false);
-        return;
       }
       queueMicrotask(async () => {
         try {
@@ -192,6 +231,8 @@ export function AuthProvider({ children }) {
         refreshProfile,
         setRole,
         getAccessToken,
+        refreshAccessToken,
+        fetchWithAuth,
       }}
     >
       {children}

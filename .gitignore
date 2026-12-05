@@ -3,7 +3,11 @@ node_modules/
 .next-dev/
 out/
 .env.local
+.env.staging.local
 serviceAccountKey.json
 firebase-debug.log
 .DS_Store
 sa.json
+.vercel
+.env*
+supabase/.temp/

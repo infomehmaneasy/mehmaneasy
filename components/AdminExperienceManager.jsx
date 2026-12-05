@@ -24,7 +24,7 @@ const EMPTY_FORM = {
 };
 
 export default function AdminExperienceManager() {
-  const { user, getAccessToken } = useAuth();
+  const { user, fetchWithAuth } = useAuth();
   const [experiences, setExperiences] = useState([]);
   const [form, setForm] = useState(EMPTY_FORM);
   const [editingId, setEditingId] = useState("");
@@ -51,10 +51,7 @@ export default function AdminExperienceManager() {
     setLoading(true);
     setError("");
     try {
-      const token = await getAccessToken();
-      const response = await fetch("/api/admin/experiences", {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const response = await fetchWithAuth("/api/admin/experiences");
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to load experiences.");
       setExperiences(data.experiences || []);
@@ -123,7 +120,6 @@ export default function AdminExperienceManager() {
         uploaded.push(supabase.storage.from("property-images").getPublicUrl(path).data.publicUrl);
       }
 
-      const token = await getAccessToken();
       const payload = {
         ...form,
         duration_hours: Number(form.duration_hours),
@@ -133,14 +129,11 @@ export default function AdminExperienceManager() {
         highlights: lines(form.highlights),
         inclusions: lines(form.inclusions),
       };
-      const response = await fetch(
+      const response = await fetchWithAuth(
         editingId ? `/api/admin/experiences/${editingId}` : "/api/admin/experiences",
         {
           method: editingId ? "PATCH" : "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
+          headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload),
         }
       );
@@ -163,10 +156,8 @@ export default function AdminExperienceManager() {
     setError("");
     setMessage("");
     try {
-      const token = await getAccessToken();
-      const response = await fetch(`/api/admin/experiences/${experience.id}`, {
+      const response = await fetchWithAuth(`/api/admin/experiences/${experience.id}`, {
         method: "DELETE",
-        headers: { Authorization: `Bearer ${token}` },
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to delete experience.");
