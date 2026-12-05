@@ -1,0 +1,11 @@
+.git
+.vercel
+node_modules
+.next
+.next-dev
+out
+.env*
+serviceAccountKey.json
+sa.json
+firebase-debug.log
+supabase/.temp
