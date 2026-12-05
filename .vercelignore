@@ -1,9 +1,11 @@
 .git
 .vercel
 node_modules
+.node_modules-icloud-backup
 .next
 .next-dev
 out
+.DS_Store
 .env*
 serviceAccountKey.json
 sa.json
