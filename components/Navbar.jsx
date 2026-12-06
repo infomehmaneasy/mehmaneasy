@@ -125,7 +125,7 @@ export default function Navbar() {
           <img
             src="/logo%20without%20bg.png"
             alt="Mehmaan Easy"
-            className={`${scrolled ? "h-11 w-8" : "h-[68px] w-12"} object-contain transition-[height,width] duration-300 ease-out ${isLight ? "brightness-0 opacity-80" : ""}`}
+            className={`${scrolled ? "h-12 w-10" : "h-[72px] w-14"} object-contain transition-[height,width] duration-300 ease-out ${isLight ? "brightness-0 opacity-80" : ""}`}
           />
         </Link>
 
