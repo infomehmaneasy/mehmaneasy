@@ -28,24 +28,24 @@ export default function LoadingScreen({ onDone, minDuration = 3000 }) {
 
           <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-[calc(50%-92px)] z-10 h-16 overflow-hidden">
             <motion.div
-              initial={{ x: "-110px", opacity: 0, rotate: -8, scale: 0.72 }}
+              initial={{ x: "-110px", opacity: 0, rotate: -10, scale: 0.76 }}
               animate={{
-                x: ["-110px", "-88px", "calc(100vw + 110px)"],
+                x: ["-110px", "24px", "24px", "calc(100vw + 110px)"],
                 opacity: [0, 1, 1, 0],
-                rotate: [-8, 0, 0, 4],
-                scale: [0.72, 1.08, 1.08],
+                rotate: [-10, 0, 0, 8],
+                scale: [0.76, 1, 1, 1.12],
               }}
               transition={{
-                duration: 2.25,
+                duration: 2.4,
                 delay: 0.15,
-                x: { duration: 2.25, times: [0, 0.38, 1], ease: ["easeOut", "easeIn"] },
-                opacity: { duration: 2.25, times: [0, 0.12, 0.84, 1], ease: "linear" },
-                rotate: { duration: 2.25, times: [0, 0.18, 0.9, 1], ease: "easeInOut" },
-                scale: { duration: 0.45, ease: "easeOut" },
+                x: { duration: 2.4, times: [0, 0.2, 0.45, 1], ease: ["easeOut", "linear", "easeIn"] },
+                opacity: { duration: 2.4, times: [0, 0.12, 0.45, 1], ease: "linear" },
+                rotate: { duration: 2.4, times: [0, 0.2, 0.45, 1], ease: "easeInOut" },
+                scale: { duration: 2.4, times: [0, 0.2, 0.45, 1], ease: "easeIn" },
               }}
-              className="absolute top-0"
+              className="absolute top-0 flex h-14 items-center"
             >
-              <img src="/loading-trolley.png" alt="" className="h-14 w-[68px] object-contain" />
+              <img src="/logo-mark.png" alt="" className="h-14 w-14 rounded-xl object-contain shadow-[0_8px_24px_rgba(0,0,0,0.28)]" />
             </motion.div>
           </div>
 

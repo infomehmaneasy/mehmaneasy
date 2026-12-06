@@ -75,6 +75,7 @@ export default function BookingPanel({ direction, title, emptyTitle, emptyDetail
   const [busyId, setBusyId] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [confirmBooking, setConfirmBooking] = useState(null);
+  const [reviewConfirmation, setReviewConfirmation] = useState(null);
   const [paymentBusyId, setPaymentBusyId] = useState("");
   const [adminNotes, setAdminNotes] = useState({});
   const [refundReferences, setRefundReferences] = useState({});
@@ -140,17 +141,24 @@ export default function BookingPanel({ direction, title, emptyTitle, emptyDetail
   async function reviewPayment(booking, action) {
     const note = adminNotes[booking.id] || "";
     const refundReference = refundReferences[booking.id] || "";
-    if (action === "verify" && !window.confirm("Confirm that the full reported amount is visible in the admin receiving account?")) {
-      return;
-    }
     if (action === "action_required" && note.trim().length < 5) {
       setError("Add a short, clear note explaining what the guest needs to correct.");
       return;
     }
-    if (action === "refund" && !window.confirm("Confirm that the refund has already been sent to the guest?")) {
+    if (action === "verify" || action === "refund") {
+      setReviewConfirmation({
+        booking,
+        action,
+        note: note.trim(),
+        refundReference: refundReference.trim(),
+      });
       return;
     }
 
+    await submitPaymentReview(booking, action, note.trim(), refundReference.trim());
+  }
+
+  async function submitPaymentReview(booking, action, note, refundReference) {
     setPaymentBusyId(booking.id);
     setError("");
     try {
@@ -160,8 +168,8 @@ export default function BookingPanel({ direction, title, emptyTitle, emptyDetail
         body: JSON.stringify({
           bookingId: booking.id,
           action,
-          note: note.trim(),
-          refundReference: refundReference.trim(),
+          note,
+          refundReference,
         }),
       });
       const data = await response.json();
@@ -389,6 +397,78 @@ export default function BookingPanel({ direction, title, emptyTitle, emptyDetail
           })}
         </div>
       )}
+      <AnimatePresence>
+        {reviewConfirmation && (
+          <motion.div
+            className="fixed inset-0 z-[220] flex items-center justify-center bg-[#14231e]/55 p-4 backdrop-blur-sm"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setReviewConfirmation(null)}
+          >
+            <motion.section
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="payment-review-title"
+              className="w-full max-w-md rounded-3xl border border-[#e8e7e1] bg-[#fffdf9] p-6 shadow-2xl sm:p-8"
+              initial={{ opacity: 0, y: 18, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 12, scale: 0.98 }}
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#edf5ef] text-[#376247]">
+                <CheckCircle2 size={24} />
+              </div>
+              <p className="mt-5 text-xs font-semibold uppercase tracking-[0.16em] text-[#bd604a]">
+                Admin payment review
+              </p>
+              <h2 id="payment-review-title" className="mt-2 text-2xl font-semibold tracking-tight text-[#29352f]">
+                {reviewConfirmation.action === "verify" ? "Verify this deposit?" : "Record this refund?"}
+              </h2>
+              <p className="mt-3 text-sm leading-6 text-[#526058]">
+                {reviewConfirmation.action === "verify"
+                  ? `Confirm only after ${money(reviewConfirmation.booking.paymentSubmission?.amount || reviewConfirmation.booking.online_intended)} is visible in the admin receiving account. This will notify the guest and unlock the host's decision.`
+                  : "Confirm only after the refund has been sent to the guest. The refund reference will be saved and the guest will be notified."}
+              </p>
+              <div className="mt-5 rounded-2xl border border-[#e8e7e1] bg-[#f7f5f1] p-4 text-sm text-[#526058]">
+                <p className="font-semibold text-[#29352f]">{reviewConfirmation.booking.property?.title || "Stay"}</p>
+                <p className="mt-1">Booking reference: {reviewConfirmation.booking.id}</p>
+                {reviewConfirmation.action === "refund" && reviewConfirmation.refundReference && (
+                  <p className="mt-1">Refund reference: {reviewConfirmation.refundReference}</p>
+                )}
+              </div>
+              <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+                <button
+                  type="button"
+                  onClick={() => setReviewConfirmation(null)}
+                  className="rounded-full border border-[#d8d9d2] px-5 py-3 text-sm font-semibold text-[#34433b] transition hover:bg-[#f7f5f1]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={paymentBusyId === reviewConfirmation.booking.id}
+                  onClick={() => {
+                    const confirmation = reviewConfirmation;
+                    setReviewConfirmation(null);
+                    submitPaymentReview(
+                      confirmation.booking,
+                      confirmation.action,
+                      confirmation.note,
+                      confirmation.refundReference
+                    );
+                  }}
+                  className="rounded-full bg-[#20372f] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#2d4a40] disabled:opacity-50"
+                >
+                  {paymentBusyId === reviewConfirmation.booking.id
+                    ? "Saving…"
+                    : reviewConfirmation.action === "verify" ? "Verify payment" : "Record refund"}
+                </button>
+              </div>
+            </motion.section>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <AnimatePresence>
         {confirmBooking && (
           <motion.div

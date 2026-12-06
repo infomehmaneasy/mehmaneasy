@@ -13,6 +13,8 @@ export const dynamic = "force-dynamic";
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const PAYMENT_MIGRATION_MESSAGE =
   "Manual booking payments are not initialized. Apply supabase/migrations/202612020002_manual_booking_payment_review.sql.";
+const PAYMENT_VERIFICATION_FIX_MESSAGE =
+  "Payment verification needs a database update. Apply supabase/migrations/202612060001_fix_payment_verification_status.sql.";
 
 function isMissingPaymentSchema(error) {
   return ["42P01", "PGRST202", "PGRST205", "PGRST204", "42703"].includes(error?.code);
@@ -97,6 +99,15 @@ export async function PATCH(req) {
     if (authUnavailable) return authUnavailable;
     if (isMissingPaymentSchema(error)) {
       return NextResponse.json({ error: PAYMENT_MIGRATION_MESSAGE, setupRequired: true }, { status: 503 });
+    }
+    if (
+      error?.code === "23514" &&
+      error?.message?.includes("booking_payment_submissions_status_check")
+    ) {
+      return NextResponse.json(
+        { error: PAYMENT_VERIFICATION_FIX_MESSAGE, setupRequired: true },
+        { status: 503 }
+      );
     }
     return NextResponse.json({ error: "Unable to update the booking payment review." }, { status: 500 });
   }

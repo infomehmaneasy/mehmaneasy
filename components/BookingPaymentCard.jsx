@@ -145,9 +145,17 @@ export default function BookingPaymentCard({ booking, onUpdated }) {
               </div>
             </div>
             <div className="mt-4 border-t border-[#eeeeea] pt-3">
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-[#758078]">
-                Choose a payment app
-              </p>
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-wide text-[#758078]">
+                    Choose a payment app
+                  </p>
+                  <p className="mt-1 text-xs text-[#526058]">Pay the deposit using any UPI app</p>
+                </div>
+                <span className="flex h-11 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-[#e8e7e1] bg-white p-1">
+                  <img src="/upi%20logo.webp" alt="UPI" className="h-full w-full object-contain" />
+                </span>
+              </div>
               <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {PAYMENT_APPS.map(({ label, scheme }) => (
                   <a

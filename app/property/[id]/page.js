@@ -45,8 +45,25 @@ export default function PropertyDetailPage() {
   const [chatError, setChatError] = useState("");
 
   useEffect(() => {
-    if (profile?.phone) setGuestPhone(profile.phone);
+    if (profile?.phone) setGuestPhone((current) => current || profile.phone);
   }, [profile?.phone]);
+
+  useEffect(() => {
+    if (!id) return;
+    const storageKey = `booking-draft:${id}`;
+    const storedDraft = window.sessionStorage.getItem(storageKey);
+    if (!storedDraft) return;
+    try {
+      const draft = JSON.parse(storedDraft);
+      if (typeof draft.checkIn === "string") setCheckIn(draft.checkIn);
+      if (typeof draft.checkOut === "string") setCheckOut(draft.checkOut);
+      if (Number.isInteger(draft.guests) && draft.guests > 0) setGuests(draft.guests);
+      if (typeof draft.guestPhone === "string") setGuestPhone(draft.guestPhone);
+    } catch (draftError) {
+      console.error("Could not restore the booking draft:", draftError);
+      window.sessionStorage.removeItem(storageKey);
+    }
+  }, [id]);
 
   useEffect(() => {
     if (!galleryOpen) return undefined;
@@ -209,11 +226,21 @@ export default function PropertyDetailPage() {
   const minimumNights = Number(property.minimumNights || 1);
   const meetsMinimumStay = nights === 0 || nights >= minimumNights;
   const canRequestBooking = priceBasis === "night";
+  function saveBookingDraft() {
+    window.sessionStorage.setItem(`booking-draft:${id}`, JSON.stringify({
+      checkIn,
+      checkOut,
+      guests,
+      guestPhone,
+    }));
+  }
+
   async function submitBookingRequest(event) {
     event.preventDefault();
     setBookingError("");
     if (!user) {
-      window.location.assign(`/login?next=${encodeURIComponent(`/property/${id}`)}`);
+      saveBookingDraft();
+      window.location.assign(`/login?next=${encodeURIComponent(`/property/${id}#booking-request`)}`);
       return;
     }
     if (!datesAreFuture) {
@@ -243,6 +270,7 @@ export default function PropertyDetailPage() {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to request this stay.");
+      window.sessionStorage.removeItem(`booking-draft:${id}`);
       setBookingResult(data.booking);
       setBookingNotificationSent(data.notificationSent === true);
       setHasBookedProperty(true);
@@ -638,7 +666,7 @@ export default function PropertyDetailPage() {
                 </p>
               )}
               {canRequestBooking && !bookingResult && (
-                <form onSubmit={submitBookingRequest} className="mt-4 space-y-2">
+                <form id="booking-request" onSubmit={submitBookingRequest} className="mt-4 space-y-2">
                   <label className="block rounded-xl border border-[#dedfd8] p-3 text-[10px] font-semibold uppercase tracking-wide text-[#65716a]">
                     Contact phone
                     <input
@@ -663,7 +691,8 @@ export default function PropertyDetailPage() {
                     </button>
                   ) : (
                     <Link
-                      href={`/login?next=${encodeURIComponent(`/property/${id}`)}`}
+                      href={`/login?next=${encodeURIComponent(`/property/${id}#booking-request`)}`}
+                      onClick={saveBookingDraft}
                       className="block w-full rounded-full bg-[#bd604a] px-5 py-3 text-center text-sm font-semibold text-white transition hover:bg-[#a94d39]"
                     >
                       Request this stay
