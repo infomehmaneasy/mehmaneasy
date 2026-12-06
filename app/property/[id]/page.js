@@ -22,6 +22,48 @@ import BookingPaymentCard, { getUpiUrl } from "@/components/BookingPaymentCard";
 import { useAuth } from "@/context/AuthContext";
 import { openTawkChat } from "@/components/TawkChatWidget";
 
+const PHONE_COUNTRY_CODES = [
+  { country: "India", code: "+91" },
+  { country: "Australia", code: "+61" },
+  { country: "Bangladesh", code: "+880" },
+  { country: "Canada", code: "+1" },
+  { country: "France", code: "+33" },
+  { country: "Germany", code: "+49" },
+  { country: "Indonesia", code: "+62" },
+  { country: "Ireland", code: "+353" },
+  { country: "Italy", code: "+39" },
+  { country: "Japan", code: "+81" },
+  { country: "Malaysia", code: "+60" },
+  { country: "Nepal", code: "+977" },
+  { country: "Netherlands", code: "+31" },
+  { country: "New Zealand", code: "+64" },
+  { country: "Oman", code: "+968" },
+  { country: "Pakistan", code: "+92" },
+  { country: "Qatar", code: "+974" },
+  { country: "Saudi Arabia", code: "+966" },
+  { country: "Singapore", code: "+65" },
+  { country: "South Africa", code: "+27" },
+  { country: "Sri Lanka", code: "+94" },
+  { country: "Thailand", code: "+66" },
+  { country: "United Arab Emirates", code: "+971" },
+  { country: "United Kingdom", code: "+44" },
+  { country: "United States", code: "+1" },
+];
+
+function splitPhoneNumber(value) {
+  const phone = String(value || "").trim();
+  const country = [...PHONE_COUNTRY_CODES]
+    .sort((left, right) => right.code.length - left.code.length)
+    .find(({ code }) => phone.startsWith(code));
+  if (!country) {
+    return { countryCode: "+91", number: phone.replace(/\D/g, "") };
+  }
+  return {
+    countryCode: country.code,
+    number: phone.slice(country.code.length).replace(/\D/g, ""),
+  };
+}
+
 export default function PropertyDetailPage() {
   const { id } = useParams();
   const { user, profile, getAccessToken, loading: authLoading } = useAuth();
@@ -33,6 +75,7 @@ export default function PropertyDetailPage() {
   const [checkIn, setCheckIn] = useState("");
   const [checkOut, setCheckOut] = useState("");
   const [guests, setGuests] = useState(2);
+  const [phoneCountryCode, setPhoneCountryCode] = useState("+91");
   const [guestPhone, setGuestPhone] = useState("");
   const [requestingBooking, setRequestingBooking] = useState(false);
   const [bookingError, setBookingError] = useState("");
@@ -45,8 +88,11 @@ export default function PropertyDetailPage() {
   const [chatError, setChatError] = useState("");
 
   useEffect(() => {
-    if (profile?.phone) setGuestPhone((current) => current || profile.phone);
-  }, [profile?.phone]);
+    if (!profile?.phone || guestPhone) return;
+    const parsedPhone = splitPhoneNumber(profile.phone);
+    setPhoneCountryCode(parsedPhone.countryCode);
+    setGuestPhone(parsedPhone.number);
+  }, [profile?.phone, guestPhone]);
 
   useEffect(() => {
     if (!id) return;
@@ -58,12 +104,34 @@ export default function PropertyDetailPage() {
       if (typeof draft.checkIn === "string") setCheckIn(draft.checkIn);
       if (typeof draft.checkOut === "string") setCheckOut(draft.checkOut);
       if (Number.isInteger(draft.guests) && draft.guests > 0) setGuests(draft.guests);
-      if (typeof draft.guestPhone === "string") setGuestPhone(draft.guestPhone);
+      if (typeof draft.guestPhone === "string") {
+        const parsedPhone = splitPhoneNumber(draft.guestPhone);
+        setPhoneCountryCode(
+          typeof draft.phoneCountryCode === "string" &&
+            PHONE_COUNTRY_CODES.some(({ code }) => code === draft.phoneCountryCode)
+            ? draft.phoneCountryCode
+            : parsedPhone.countryCode
+        );
+        setGuestPhone(
+          typeof draft.phoneNumber === "string" ? draft.phoneNumber : parsedPhone.number
+        );
+      }
     } catch (draftError) {
       console.error("Could not restore the booking draft:", draftError);
       window.sessionStorage.removeItem(storageKey);
     }
   }, [id]);
+
+  useEffect(() => {
+    if (!property || authLoading || window.location.hash !== "#booking-guest-details") return;
+    const frame = window.requestAnimationFrame(() => {
+      document.getElementById("booking-guest-details")?.scrollIntoView({
+        behavior: "smooth",
+        block: "center",
+      });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [authLoading, id, property]);
 
   useEffect(() => {
     if (!galleryOpen) return undefined;
@@ -231,6 +299,8 @@ export default function PropertyDetailPage() {
       checkIn,
       checkOut,
       guests,
+      phoneCountryCode,
+      phoneNumber: guestPhone,
       guestPhone,
     }));
   }
@@ -240,7 +310,7 @@ export default function PropertyDetailPage() {
     setBookingError("");
     if (!user) {
       saveBookingDraft();
-      window.location.assign(`/login?next=${encodeURIComponent(`/property/${id}#booking-request`)}`);
+      window.location.assign(`/login?next=${encodeURIComponent(`/property/${id}#booking-guest-details`)}`);
       return;
     }
     if (!datesAreFuture) {
@@ -265,7 +335,7 @@ export default function PropertyDetailPage() {
           checkIn,
           checkOut,
           guests,
-          phone: guestPhone,
+          phone: `${phoneCountryCode}${guestPhone.replace(/\D/g, "")}`,
         }),
       });
       const data = await response.json();
@@ -590,6 +660,48 @@ export default function PropertyDetailPage() {
                   ))}
                 </select>
               </label>
+              {canRequestBooking && !bookingResult && (
+                <div
+                  id="booking-guest-details"
+                  className="mt-3 scroll-mt-24 rounded-xl border border-[#dedfd8] p-3"
+                >
+                  <label
+                    htmlFor="booking-guest-phone"
+                    className="block text-[10px] font-semibold uppercase tracking-wide text-[#65716a]"
+                  >
+                    Contact phone
+                  </label>
+                  <div className="mt-2 flex gap-2">
+                    <select
+                      aria-label="Country calling code"
+                      value={phoneCountryCode}
+                      onChange={(event) => setPhoneCountryCode(event.target.value)}
+                      className="max-w-[48%] rounded-lg border border-[#dedfd8] bg-white px-2 py-2 text-xs text-[#29352f] outline-none focus:border-[#7d9c84]"
+                    >
+                      {PHONE_COUNTRY_CODES.map(({ country, code }) => (
+                        <option key={`${country}-${code}`} value={code}>
+                          {country} ({code})
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      id="booking-guest-phone"
+                      form="booking-request"
+                      type="tel"
+                      inputMode="numeric"
+                      autoComplete="tel-national"
+                      required
+                      minLength={6}
+                      maxLength={15}
+                      pattern="[0-9]{6,15}"
+                      value={guestPhone}
+                      onChange={(event) => setGuestPhone(event.target.value.replace(/\D/g, ""))}
+                      aria-label="Contact phone number"
+                      className="min-w-0 flex-1 rounded-lg border border-[#dedfd8] bg-white px-3 py-2 text-sm text-[#29352f] outline-none focus:border-[#7d9c84]"
+                    />
+                  </div>
+                </div>
+              )}
               {!tripDatesValid && (
                 <p role="alert" className="mt-3 text-xs text-[#a1392d]">
                   Check-out must be after check-in.
@@ -667,17 +779,6 @@ export default function PropertyDetailPage() {
               )}
               {canRequestBooking && !bookingResult && (
                 <form id="booking-request" onSubmit={submitBookingRequest} className="mt-4 space-y-2">
-                  <label className="block rounded-xl border border-[#dedfd8] p-3 text-[10px] font-semibold uppercase tracking-wide text-[#65716a]">
-                    Contact phone
-                    <input
-                      type="tel"
-                      required
-                      value={guestPhone}
-                      onChange={(event) => setGuestPhone(event.target.value)}
-                      placeholder="+91 98765 43210"
-                      className="mt-2 w-full bg-transparent text-sm font-normal normal-case text-[#29352f] outline-none"
-                    />
-                  </label>
                   {bookingError && (
                     <p role="alert" className="text-xs leading-5 text-[#a1392d]">{bookingError}</p>
                   )}
@@ -691,7 +792,7 @@ export default function PropertyDetailPage() {
                     </button>
                   ) : (
                     <Link
-                      href={`/login?next=${encodeURIComponent(`/property/${id}#booking-request`)}`}
+                      href={`/login?next=${encodeURIComponent(`/property/${id}#booking-guest-details`)}`}
                       onClick={saveBookingDraft}
                       className="block w-full rounded-full bg-[#bd604a] px-5 py-3 text-center text-sm font-semibold text-white transition hover:bg-[#a94d39]"
                     >

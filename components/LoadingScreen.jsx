@@ -3,7 +3,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useState } from "react";
 
-export default function LoadingScreen({ onDone, minDuration = 3000 }) {
+export default function LoadingScreen({ onDone, minDuration = 1000 }) {
   const [visible, setVisible] = useState(true);
 
   useEffect(() => {
@@ -20,7 +20,7 @@ export default function LoadingScreen({ onDone, minDuration = 3000 }) {
         <motion.div
           className="fixed inset-0 z-[999] flex items-center justify-center overflow-hidden bg-[#14251f]"
           initial={{ opacity: 1 }}
-          exit={{ opacity: 0, transition: { duration: 0.6, ease: "easeInOut" } }}
+          exit={{ opacity: 0, transition: { duration: 0.35, ease: "easeInOut" } }}
         >
           <div aria-hidden="true" className="absolute inset-0 bg-grain bg-[length:22px_22px]" />
           <div

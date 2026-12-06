@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { CheckCircle2, Copy, ShieldCheck } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ArrowUpRight, CheckCircle2, Copy, ShieldCheck, X } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 
 const UPI_ID = "pathakmadhav2803@oksbi";
@@ -13,6 +13,13 @@ const PAYMENT_LABELS = {
   refund_pending: "Refund in progress",
   refunded: "Refund recorded",
 };
+const UPI_PAYMENT_APPS = [
+  { name: "Google Pay", shortName: "G", scheme: "tez://upi/pay" },
+  { name: "PhonePe", shortName: "P", scheme: "phonepe://pay" },
+  { name: "Paytm", shortName: "Pay", scheme: "paytmmp://pay" },
+  { name: "BHIM UPI", shortName: "BHIM", scheme: "bhim://pay" },
+  { name: "Other UPI app", shortName: "UPI", scheme: "upi://pay" },
+];
 
 function money(value) {
   return `₹${Number(value || 0).toLocaleString("en-IN", {
@@ -40,10 +47,20 @@ export default function BookingPaymentCard({ booking, onUpdated, showUpiButton =
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const [notificationWarning, setNotificationWarning] = useState("");
+  const [upiChooserOpen, setUpiChooserOpen] = useState(false);
 
   const status = booking.payment_status || "awaiting_payment";
   const canSubmit = ["awaiting_payment", "action_required"].includes(status) &&
     booking.status === "requested";
+
+  useEffect(() => {
+    if (!upiChooserOpen) return undefined;
+    function closeOnEscape(event) {
+      if (event.key === "Escape") setUpiChooserOpen(false);
+    }
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [upiChooserOpen]);
 
   async function copyUpiId() {
     setCopied(false);
@@ -135,9 +152,11 @@ export default function BookingPaymentCard({ booking, onUpdated, showUpiButton =
               </div>
             </div>
             {showUpiButton && (
-              <a
-                href={getUpiUrl(booking)}
-                aria-label="Open an available UPI app to pay the deposit"
+              <button
+                type="button"
+                onClick={() => setUpiChooserOpen(true)}
+                aria-haspopup="dialog"
+                aria-expanded={upiChooserOpen}
                 className="mt-3 flex min-h-14 items-center justify-between gap-3 rounded-xl bg-[#20372f] px-4 py-2 text-white transition hover:bg-[#2d4a40]"
               >
                 <span className="flex items-center gap-3">
@@ -147,7 +166,7 @@ export default function BookingPaymentCard({ booking, onUpdated, showUpiButton =
                   <span className="text-sm font-semibold">Pay with UPI</span>
                 </span>
                 <span aria-hidden="true" className="text-lg">›</span>
-              </a>
+              </button>
             )}
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#eeeeea] pt-3">
               <div>
@@ -228,6 +247,58 @@ export default function BookingPaymentCard({ booking, onUpdated, showUpiButton =
         <p role="status" className="mt-3 rounded-xl bg-[#fff9eb] p-3 text-xs leading-5 text-[#785c20]">
           {notificationWarning}
         </p>
+      )}
+      {upiChooserOpen && (
+        <div
+          className="fixed inset-0 z-[100] flex items-end justify-center bg-[#14251f]/55 p-3 backdrop-blur-sm sm:items-center"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setUpiChooserOpen(false);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="upi-chooser-title"
+            className="w-full max-w-md rounded-3xl border border-[#e8e7e1] bg-[#fffdf9] p-5 shadow-2xl sm:p-6"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h3 id="upi-chooser-title" className="text-lg font-semibold text-[#29352f]">
+                  Choose a UPI app
+                </h3>
+                <p className="mt-1 text-xs leading-5 text-[#758078]">
+                  Select an app installed on your phone. If it does not open, try another app.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setUpiChooserOpen(false)}
+                aria-label="Close UPI app chooser"
+                className="rounded-full p-2 text-[#65716a] transition hover:bg-[#f1f0eb]"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="mt-5 grid gap-2 sm:grid-cols-2">
+              {UPI_PAYMENT_APPS.map((app) => (
+                <a
+                  key={app.name}
+                  href={getUpiUrl(booking, app.scheme)}
+                  className="flex min-h-16 items-center gap-3 rounded-2xl border border-[#e8e7e1] bg-white px-3 py-3 text-left transition hover:border-[#9bb3a1] hover:bg-[#f7faf7]"
+                >
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#edf3ee] text-xs font-bold text-[#376247]">
+                    {app.shortName}
+                  </span>
+                  <span className="min-w-0 flex-1 text-sm font-semibold text-[#29352f]">{app.name}</span>
+                  <ArrowUpRight size={16} className="shrink-0 text-[#758078]" />
+                </a>
+              ))}
+            </div>
+            <p className="mt-4 text-[11px] leading-5 text-[#758078]">
+              WhatsApp is not listed. Your bank or UPI app may apply its own transaction limits.
+            </p>
+          </div>
+        </div>
       )}
     </section>
   );
