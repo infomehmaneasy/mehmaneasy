@@ -10,10 +10,10 @@ Guest discovery includes a persistent light/dark appearance preference, an inter
 
 - **Supabase Auth** handles email/password registration, Google sign-in, and sessions. Email confirmation is disabled for the intended low-friction test flow; Google sign-in remains provider-verified.
 - **Supabase Postgres** stores profiles, listings, private property details, and support enquiries.
-- **Supabase Storage** stores listing photos in the public `property-images` bucket and admin-managed home/destination covers in `site-media`. Admin image uploads are limited to 10 MB JPG, PNG, WebP, or AVIF files.
+- **Supabase Storage** stores listing photos in the public `property-images` bucket and admin-managed home/destination covers in `site-media`. Payment screenshots are stored privately in `booking-payment-proofs` and shared through short-lived signed links with the guest and admins only.
 - **Cloudinary is not required** for the current listing-photo workflow; it can be added later if image transformations/CDN features are needed.
 
-The application uses the public Supabase publishable key together with Postgres Row Level Security. It does not use a Supabase service-role/secret key in the browser or server application. Do not add a privileged key to `NEXT_PUBLIC_*` variables or commit it.
+The browser uses the public Supabase publishable key together with Postgres Row Level Security. A Supabase service-role key is used only by server-side operations and must never be exposed to browser code, added to a `NEXT_PUBLIC_*` variable, or committed.
 
 ## Supabase setup
 
@@ -32,6 +32,7 @@ The application uses the public Supabase publishable key together with Postgres 
    - [`supabase/migrations/202612020001_host_payouts.sql`](./supabase/migrations/202612020001_host_payouts.sql) adds host payout-account review and manually recorded payouts and transfers.
    - [`supabase/migrations/202612020002_manual_booking_payment_review.sql`](./supabase/migrations/202612020002_manual_booking_payment_review.sql) adds UPI payment reports, admin review/refund records, and the host-approval payment gate.
    - [`supabase/migrations/202612060001_fix_payment_verification_status.sql`](./supabase/migrations/202612060001_fix_payment_verification_status.sql) fixes admin verification so a successful review records the allowed `verified` payment-submission status.
+   - [`supabase/migrations/202612060002_payment_screenshot_and_utr_validation.sql`](./supabase/migrations/202612060002_payment_screenshot_and_utr_validation.sql) accepts either a 12-digit UPI UTR or a private payment screenshot.
 2. In **Authentication → URL Configuration**, set the Site URL to `https://mehmaneasy-three.vercel.app` and add `http://localhost:3000/**` and `https://mehmaneasy-three.vercel.app/**` to the redirect allowlist. Google OAuth returns to `/auth/callback`.
 3. In **Authentication → Sign In / Providers**, keep Email enabled and turn **Confirm email** off for this test phase. This lets email/password sign-up create a usable session immediately; it does not prove mailbox ownership. Configure Google with a Google Cloud **Web application** OAuth client. Add Supabase's Google callback URL as an authorized redirect URI in Google Cloud, then put the client ID and client secret into Supabase's Google provider settings. Never add the client secret to `.env.local`, frontend code, or a `NEXT_PUBLIC_*` variable. The current Google consent screen is in **Testing**; only listed test users can use Google sign-in until the app is published and any required verification is completed.
 4. Copy `.env.local.example` to `.env.local` if you do not already have one. Set:
@@ -41,7 +42,7 @@ The application uses the public Supabase publishable key together with Postgres 
    - `GMAIL_EMAIL`, `GMAIL_OAUTH_CLIENT_ID`, `GMAIL_OAUTH_CLIENT_SECRET`, and `GMAIL_OAUTH_REFRESH_TOKEN` for Gmail API notifications
    - `MAINTENANCE_ADMIN_EMAIL` and `MAINTENANCE_ADMIN_PASSWORD` for the separate developer-only maintenance controls
    - `MAINTENANCE_SESSION_SECRET` to a randomly generated secret of at least 32 characters (for example, `openssl rand -base64 48`)
-   - `SUPABASE_SERVICE_ROLE_KEY` as a server-only variable so the developer controls can update site availability without changing the normal admin account
+   - `SUPABASE_SERVICE_ROLE_KEY` as a server-only variable for private payment screenshot uploads, temporary admin/guest screenshot links, and developer maintenance controls
    - `NEXT_PUBLIC_APP_URL`
    - `NEXT_PUBLIC_TAWK_PROPERTY_ID` and `NEXT_PUBLIC_TAWK_WIDGET_ID` (optional; default to the supplied Tawk.to widget)
    Configure the same four maintenance variables in the production host's server environment. Never use a `NEXT_PUBLIC_` prefix for them, expose them to browser code, or commit their values. Rotate the maintenance password shared in the conversation before setting the server value. Developer maintenance sign-in is independent of Supabase customer/admin authentication and uses an HTTP-only, signed session cookie.
@@ -75,7 +76,7 @@ npm run start
 3. An administrator signs in and opens `/admin` to approve or reject the listing with review notes.
 4. Only approved and active stays are shown in public discovery.
 5. A verified guest requests a future stay on a nightly-priced listing. The server calculates the booking total and its 70/30 split; a request does not reserve the dates until the host confirms it.
-6. The guest pays the 70% deposit manually to the admin using the displayed UPI ID and amount. The UPI link may open a payment app, but the guest may need to enter the amount manually. They return to the site and submit the transaction reference; this report is not proof of payment.
+6. The guest pays the 70% deposit manually to the admin using the displayed UPI ID and amount. They return to the site and submit either the 12-digit UPI UTR or a JPG/PNG/WebP payment screenshot (up to 4 MB). A report is not proof of payment.
 7. An admin checks the receiving account and verifies or requests a correction to the payment report. Only after verification can the host confirm or decline the request. The remaining 30% is due at check-in; the site does not collect or transfer money automatically.
 8. Hosts receive booking details except the guest's mobile number. Admins can view the full guest contact details. Private property addresses and participant contact details are available only to the relevant booking participants and admins according to the booking state.
 9. When server-side Gmail API OAuth is configured, booking creation, payment review, and booking decisions send role-specific notifications. The guest receives a confirmation email only after the host confirms. Email delivery and inbox placement depend on provider configuration and cannot be guaranteed.

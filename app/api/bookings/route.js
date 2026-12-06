@@ -91,7 +91,7 @@ export async function GET(req) {
       bookingIds.length && profile.role !== "host"
         ? supabase
             .from("booking_payment_submissions")
-            .select("id,booking_id,amount,transaction_reference,status,admin_note,submitted_at,refund_reference,refunded_at")
+            .select("id,booking_id,amount,transaction_reference,proof_path,status,admin_note,submitted_at,refund_reference,refunded_at")
             .in("booking_id", bookingIds)
             .order("submitted_at", { ascending: false })
         : Promise.resolve({ data: [], error: null }),
@@ -112,6 +112,28 @@ export async function GET(req) {
         paymentSubmissions.set(submission.booking_id, submission);
       }
     }
+    const proofPaths = [...new Set(
+      [...paymentSubmissions.values()]
+        .map((submission) => submission.proof_path)
+        .filter(Boolean)
+    )];
+    const paymentProofUrls = new Map();
+    if (proofPaths.length) {
+      const { data: signedProofs, error: signedProofsError } = await getSupabaseAdmin()
+        .storage
+        .from("booking-payment-proofs")
+        .createSignedUrls(proofPaths, 3600);
+      if (signedProofsError) throw signedProofsError;
+      if (signedProofs?.length !== proofPaths.length) {
+        throw new Error("Unable to create private links for all booking payment screenshots.");
+      }
+      for (const proof of signedProofs || []) {
+        if (proof.error || !proof.path || !proof.signedUrl) {
+          throw new Error("Unable to create a private link for a booking payment screenshot.");
+        }
+        paymentProofUrls.set(proof.path, proof.signedUrl);
+      }
+    }
     return NextResponse.json({
       bookings: rows.map((booking) => {
         const confirmed = ["confirmed", "completed"].includes(booking.status);
@@ -123,6 +145,15 @@ export async function GET(req) {
         const host = profiles.get(booking.host_id) || null;
         const hostRequest = profile.role === "host";
         const bookingData = { ...booking };
+        let paymentSubmissionResponse = null;
+        const paymentSubmission = paymentSubmissions.get(booking.id);
+        if (paymentSubmission) {
+          const { proof_path: proofPath, ...submissionData } = paymentSubmission;
+          paymentSubmissionResponse = {
+            ...submissionData,
+            proofImageUrl: proofPath ? paymentProofUrls.get(proofPath) || null : null,
+          };
+        }
         if (hostRequest) delete bookingData.guest_phone;
         return {
           ...bookingData,
@@ -145,9 +176,7 @@ export async function GET(req) {
               ...(!hostRequest ? { phone: guestContact.guest_phone } : {}),
             },
           } : {}),
-          ...(paymentSubmissions.has(booking.id)
-            ? { paymentSubmission: paymentSubmissions.get(booking.id) }
-            : {}),
+          ...(paymentSubmissionResponse ? { paymentSubmission: paymentSubmissionResponse } : {}),
         };
       }),
     });
@@ -157,7 +186,7 @@ export async function GET(req) {
     if (authUnavailable) return authUnavailable;
     if (isMissingPaymentSchema(error)) {
       return NextResponse.json(
-        { error: "Booking payment review is not initialized. Apply supabase/migrations/202612020002_manual_booking_payment_review.sql." },
+        { error: "Booking payment review is not initialized. Apply supabase/migrations/202612020002_manual_booking_payment_review.sql and supabase/migrations/202612060002_payment_screenshot_and_utr_validation.sql." },
         { status: 503 }
       );
     }

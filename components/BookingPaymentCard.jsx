@@ -20,6 +20,8 @@ const UPI_PAYMENT_APPS = [
   { name: "BHIM UPI", shortName: "BHIM", scheme: "bhim://pay" },
   { name: "Other UPI app", shortName: "UPI", scheme: "upi://pay" },
 ];
+const MAX_SCREENSHOT_SIZE = 4 * 1024 * 1024;
+const SCREENSHOT_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 function money(value) {
   return `₹${Number(value || 0).toLocaleString("en-IN", {
@@ -43,6 +45,8 @@ export function getUpiUrl(booking, paymentApp = "upi://pay") {
 export default function BookingPaymentCard({ booking, onUpdated, showUpiButton = true }) {
   const { fetchWithAuth } = useAuth();
   const [reference, setReference] = useState("");
+  const [proofMethod, setProofMethod] = useState("utr");
+  const [screenshotFile, setScreenshotFile] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
@@ -77,28 +81,51 @@ export default function BookingPaymentCard({ booking, onUpdated, showUpiButton =
   async function submitPaymentReport(event) {
     event.preventDefault();
     setError("");
-    const transactionReference = reference.trim();
-    if (transactionReference.length < 4 || transactionReference.length > 120 || /[\r\n]/.test(transactionReference)) {
-      setError("Enter the UPI transaction ID or UTR from your payment app.");
+    const transactionReference = reference.replace(/\s/g, "");
+    if (proofMethod === "utr" && !/^\d{12}$/.test(transactionReference)) {
+      setError("Enter the 12-digit UPI UTR from your payment details, not your UPI ID. If it looks different, choose the screenshot option.");
+      return;
+    }
+    if (proofMethod === "screenshot" && !screenshotFile) {
+      setError("Choose a payment screenshot, or switch to the UTR option.");
+      return;
+    }
+    if (proofMethod === "screenshot" && (
+      screenshotFile.size > MAX_SCREENSHOT_SIZE ||
+      !SCREENSHOT_TYPES.has(screenshotFile.type)
+    )) {
+      setError("Choose a JPG, PNG, or WebP screenshot smaller than 4 MB.");
       return;
     }
 
     setBusy(true);
     try {
-      const response = await fetchWithAuth("/api/bookings/payment", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          bookingId: booking.id,
-          amount: Number(booking.online_intended),
-          transactionReference,
-        }),
-      });
+      let requestOptions;
+      if (proofMethod === "screenshot") {
+        const formData = new FormData();
+        formData.append("bookingId", booking.id);
+        formData.append("amount", String(Number(booking.online_intended)));
+        formData.append("screenshot", screenshotFile);
+        requestOptions = { method: "POST", body: formData };
+      } else {
+        requestOptions = {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            bookingId: booking.id,
+            amount: Number(booking.online_intended),
+            transactionReference,
+          }),
+        };
+      }
+      const response = await fetchWithAuth("/api/bookings/payment", requestOptions);
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to submit the payment report.");
       setNotificationWarning(data.notificationSent === true
         ? ""
         : "Your report was saved, but admin email delivery could not be confirmed. It remains visible in the admin dashboard.");
+      setReference("");
+      setScreenshotFile(null);
       onUpdated?.({
         ...booking,
         ...data.booking,
@@ -189,21 +216,75 @@ export default function BookingPaymentCard({ booking, onUpdated, showUpiButton =
             </p>
           )}
 
-          <form onSubmit={submitPaymentReport} className="mt-4">
-            <label className="block text-xs font-semibold text-[#526058]">
-              UPI transaction ID / UTR
-              <input
-                type="text"
-                required
-                minLength={4}
-                maxLength={120}
-                value={reference}
-                onChange={(event) => setReference(event.target.value)}
-                autoComplete="off"
-                placeholder="Enter the reference shown by your UPI app"
-                className="mt-2 w-full rounded-xl border border-[#dedfd8] bg-white px-3 py-3 text-sm font-normal text-[#29352f] outline-none focus:border-[#7d9c84]"
-              />
-            </label>
+          <form noValidate onSubmit={submitPaymentReport} className="mt-4">
+            <p className="text-xs font-semibold text-[#526058]">How would you like to share payment proof?</p>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                aria-pressed={proofMethod === "utr"}
+                onClick={() => {
+                  setProofMethod("utr");
+                  setError("");
+                }}
+                className={`rounded-xl border px-3 py-3 text-xs font-semibold transition ${
+                  proofMethod === "utr"
+                    ? "border-[#376247] bg-[#edf3ee] text-[#294a37]"
+                    : "border-[#dedfd8] bg-white text-[#526058]"
+                }`}
+              >
+                Enter UTR
+              </button>
+              <button
+                type="button"
+                aria-pressed={proofMethod === "screenshot"}
+                onClick={() => {
+                  setProofMethod("screenshot");
+                  setError("");
+                }}
+                className={`rounded-xl border px-3 py-3 text-xs font-semibold transition ${
+                  proofMethod === "screenshot"
+                    ? "border-[#376247] bg-[#edf3ee] text-[#294a37]"
+                    : "border-[#dedfd8] bg-white text-[#526058]"
+                }`}
+              >
+                Upload screenshot
+              </button>
+            </div>
+            {proofMethod === "utr" ? (
+              <label className="mt-3 block text-xs font-semibold text-[#526058]">
+                12-digit UPI transaction ID / UTR
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={24}
+                  value={reference}
+                  onChange={(event) => setReference(event.target.value.replace(/\s/g, ""))}
+                  autoComplete="off"
+                  aria-describedby="utr-help"
+                  placeholder="12 digits"
+                  className="mt-2 w-full rounded-xl border border-[#dedfd8] bg-white px-3 py-3 text-sm font-normal text-[#29352f] outline-none focus:border-[#7d9c84]"
+                />
+                <span id="utr-help" className="mt-2 block text-[11px] font-normal leading-5 text-[#758078]">
+                  Find it in your UPI app’s transaction details. Don’t enter your UPI ID.
+                </span>
+              </label>
+            ) : (
+              <label className="mt-3 block rounded-xl border border-[#dedfd8] bg-white p-3 text-xs font-semibold text-[#526058]">
+                Payment screenshot
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(event) => {
+                    setScreenshotFile(event.target.files?.[0] || null);
+                    setError("");
+                  }}
+                  className="mt-2 block w-full text-xs font-normal text-[#526058] file:mr-3 file:rounded-full file:border-0 file:bg-[#edf3ee] file:px-3 file:py-2 file:text-xs file:font-semibold file:text-[#376247]"
+                />
+                <span className="mt-2 block text-[11px] font-normal leading-5 text-[#758078]">
+                  JPG, PNG, or WebP · maximum 4 MB. Visible only to you and the admin.
+                </span>
+              </label>
+            )}
             {error && <p role="alert" className="mt-2 text-xs leading-5 text-[#a1392d]">{error}</p>}
             <button
               type="submit"
@@ -226,6 +307,9 @@ export default function BookingPaymentCard({ booking, onUpdated, showUpiButton =
                 <p className="mt-2 text-xs text-[#758078]">
                   Submitted reference: <strong>{booking.paymentSubmission.transaction_reference}</strong>
                 </p>
+              )}
+              {(booking.paymentSubmission?.screenshotSubmitted || booking.paymentSubmission?.proofImageUrl) && (
+                <p className="mt-2 text-xs text-[#758078]">Your payment screenshot was submitted.</p>
               )}
             </>
           )}

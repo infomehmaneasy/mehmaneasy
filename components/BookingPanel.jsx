@@ -340,7 +340,31 @@ export default function BookingPanel({ direction, title, emptyTitle, emptyDetail
                         {booking.paymentSubmission && (
                           <>
                             <p><strong>Reported amount:</strong> {money(booking.paymentSubmission.amount)}</p>
-                            <p><strong>UPI transaction reference:</strong> {booking.paymentSubmission.transaction_reference}</p>
+                            <p><strong>UPI transaction reference:</strong> {booking.paymentSubmission.transaction_reference || "Screenshot submitted"}</p>
+                            {booking.paymentSubmission.proofImageUrl && (
+                              <div className="sm:col-span-2">
+                                <a
+                                  href={booking.paymentSubmission.proofImageUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex rounded-full border border-[#d8d9d2] px-3 py-2 text-xs font-semibold text-[#34433b]"
+                                >
+                                  View payment screenshot
+                                </a>
+                                <a
+                                  href={booking.paymentSubmission.proofImageUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="mt-3 block w-fit overflow-hidden rounded-xl border border-[#dedfd8]"
+                                >
+                                  <img
+                                    src={booking.paymentSubmission.proofImageUrl}
+                                    alt="Guest payment screenshot"
+                                    className="max-h-72 max-w-full object-contain"
+                                  />
+                                </a>
+                              </div>
+                            )}
                             <p><strong>Report submitted:</strong> {booking.paymentSubmission.submitted_at ? new Date(booking.paymentSubmission.submitted_at).toLocaleString("en-IN") : "—"}</p>
                             {booking.paymentSubmission.admin_note && <p className="sm:col-span-2"><strong>Admin note:</strong> {booking.paymentSubmission.admin_note}</p>}
                           </>
