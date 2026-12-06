@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import PropertyMap from "@/components/PropertyMap";
-import BookingPaymentCard from "@/components/BookingPaymentCard";
+import BookingPaymentCard, { getUpiUrl } from "@/components/BookingPaymentCard";
 import { useAuth } from "@/context/AuthContext";
 import { openTawkChat } from "@/components/TawkChatWidget";
 
@@ -722,56 +722,49 @@ export default function PropertyDetailPage() {
                     <CheckCircle size={30} />
                   </motion.span>
                   <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#c2e1ca]">
-                    Your stay request
+                    Request saved
                   </p>
                   <h3 className="mt-2 pr-10 text-lg font-semibold leading-7 text-white">
-                    Wonderful choice! Your request is on its way.
+                    Pay your deposit to continue
                   </h3>
                   <p className="mt-2 text-sm leading-6 text-white/80">
-                    Your request is saved. The admin must verify your UPI deposit before the host can make a final decision. Your stay is not confirmed yet.
+                    Pay the 70% deposit, then enter your UPI transaction ID below. The host can confirm after admin verification.
                   </p>
-                  <p className="mt-2 text-xs leading-5 text-white/70">
-                    {bookingNotificationSent
-                      ? "Email notifications were sent to you, the host and the admin."
-                      : "Your request is saved, but email delivery could not be confirmed. The host and admin can still review it in their dashboards."}
-                  </p>
-                  <ol
-                    aria-label="Request progress"
-                    className="mt-5 grid grid-cols-3 gap-2 border-y border-white/15 py-4"
+                  {!bookingNotificationSent && (
+                    <p className="mt-2 text-xs leading-5 text-[#ffe0b5]">
+                      Email update unavailable. You can track this booking from your dashboard.
+                    </p>
+                  )}
+                  <a
+                    href={getUpiUrl(bookingResult)}
+                    aria-label="Open an available UPI app to pay the deposit"
+                    className="mt-4 flex min-h-16 w-full items-center justify-between gap-3 rounded-full bg-white px-4 py-2 text-left text-[#173b36] transition hover:bg-[#eaf3ec]"
                   >
-                    <li className="flex flex-col items-center gap-2 text-center text-[10px] font-semibold leading-4 text-white sm:flex-row sm:justify-center sm:text-xs">
-                      <CheckCircle size={18} className="shrink-0 text-[#b6dfc2]" />
-                      <span>Request saved</span>
-                    </li>
-                    <li className="flex flex-col items-center gap-2 text-center text-[10px] font-medium leading-4 text-white/75 sm:flex-row sm:justify-center sm:text-xs">
-                      <Clock3 size={18} className="shrink-0 text-white/65" />
-                      <span>Admin verifies</span>
-                    </li>
-                    <li className="flex flex-col items-center gap-2 text-center text-[10px] font-medium leading-4 text-white/75 sm:flex-row sm:justify-center sm:text-xs">
-                      <CalendarDays size={18} className="shrink-0 text-white/65" />
-                      <span>Host decision</span>
-                    </li>
-                  </ol>
-                  <p className="mt-4 text-xs font-medium text-white/75">
-                    Request reference · {bookingResult.id.slice(0, 8)}
-                  </p>
-                  <Link
-                    href="#booking-payment-options"
-                    className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-full bg-white px-5 py-3 text-sm font-semibold text-[#173b36] transition hover:bg-[#eaf3ec] sm:w-auto"
-                  >
-                    Choose a UPI app
-                  </Link>
+                    <span className="flex items-center gap-3">
+                      <span className="flex h-11 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-[#e8e7e1] bg-white p-1">
+                        <img src="/upi%20logo.webp" alt="UPI" className="h-full w-full object-contain" />
+                      </span>
+                      <span>
+                        <span className="block text-sm font-semibold">Pay with UPI</span>
+                        <span className="mt-0.5 block text-xs text-[#526058]">
+                          ₹{Number(bookingResult.online_intended).toLocaleString("en-IN")}
+                        </span>
+                      </span>
+                    </span>
+                    <span aria-hidden="true" className="pr-1 text-xl">›</span>
+                  </a>
                   <Link
                     href="/dashboard"
-                    className="mt-3 inline-flex min-h-10 items-center justify-center rounded-full border border-white/35 px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-white/10 sm:ml-3"
+                    className="mt-3 inline-flex min-h-10 items-center justify-center rounded-full border border-white/35 px-4 py-2 text-xs font-semibold text-white transition hover:bg-white/10"
                   >
-                    Track your request
+                    Track booking
                   </Link>
                 </motion.div>
               )}
               {bookingResult && (
                 <BookingPaymentCard
                   booking={bookingResult}
+                  showUpiButton={false}
                   onUpdated={(updatedBooking) => setBookingResult(updatedBooking)}
                 />
               )}

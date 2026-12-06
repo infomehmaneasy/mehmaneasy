@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CheckCircle2, Copy, ExternalLink, ShieldCheck } from "lucide-react";
+import { CheckCircle2, Copy, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 
 const UPI_ID = "pathakmadhav2803@oksbi";
@@ -33,14 +33,7 @@ export function getUpiUrl(booking, paymentApp = "upi://pay") {
   return `${paymentApp}?${parameters.toString()}`;
 }
 
-const PAYMENT_APPS = [
-  { label: "Google Pay", scheme: "tez://upi/pay" },
-  { label: "PhonePe", scheme: "phonepe://pay" },
-  { label: "Paytm", scheme: "paytmmp://pay" },
-  { label: "Other UPI app", scheme: "upi://pay" },
-];
-
-export default function BookingPaymentCard({ booking, onUpdated }) {
+export default function BookingPaymentCard({ booking, onUpdated, showUpiButton = true }) {
   const { fetchWithAuth } = useAuth();
   const [reference, setReference] = useState("");
   const [busy, setBusy] = useState(false);
@@ -134,9 +127,6 @@ export default function BookingPaymentCard({ booking, onUpdated }) {
 
       {canSubmit ? (
         <>
-          <p className="mt-3 text-sm leading-6 text-[#526058]">
-            Pay the 70% deposit directly to the admin. This is a manual UPI transfer, not a payment gateway; the admin checks the receiving account before marking it verified.
-          </p>
           <div className="mt-4 rounded-xl border border-[#e1e6e1] bg-white p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -144,34 +134,24 @@ export default function BookingPaymentCard({ booking, onUpdated }) {
                 <p className="mt-1 text-2xl font-semibold text-[#20372f]">{money(booking.online_intended)}</p>
               </div>
             </div>
-            <div className="mt-4 border-t border-[#eeeeea] pt-3">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <p className="text-[10px] font-semibold uppercase tracking-wide text-[#758078]">
-                    Choose a payment app
-                  </p>
-                  <p className="mt-1 text-xs text-[#526058]">Pay the deposit using any UPI app</p>
-                </div>
-                <span className="flex h-11 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-[#e8e7e1] bg-white p-1">
-                  <img src="/upi%20logo.webp" alt="UPI" className="h-full w-full object-contain" />
+            {showUpiButton && (
+              <a
+                href={getUpiUrl(booking)}
+                aria-label="Open an available UPI app to pay the deposit"
+                className="mt-3 flex min-h-14 items-center justify-between gap-3 rounded-xl bg-[#20372f] px-4 py-2 text-white transition hover:bg-[#2d4a40]"
+              >
+                <span className="flex items-center gap-3">
+                  <span className="flex h-10 w-14 shrink-0 items-center justify-center overflow-hidden rounded-md bg-white p-1">
+                    <img src="/upi%20logo.webp" alt="UPI" className="h-full w-full object-contain" />
+                  </span>
+                  <span className="text-sm font-semibold">Pay with UPI</span>
                 </span>
-              </div>
-              <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                {PAYMENT_APPS.map(({ label, scheme }) => (
-                  <a
-                    key={label}
-                    href={getUpiUrl(booking, scheme)}
-                    aria-label={`Open ${label}`}
-                    className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-full bg-[#20372f] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#2d4a40]"
-                  >
-                    {label} <ExternalLink size={12} />
-                  </a>
-                ))}
-              </div>
-            </div>
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#eeeeea] pt-3">
+                <span aria-hidden="true" className="text-lg">›</span>
+              </a>
+            )}
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#eeeeea] pt-3">
               <div>
-                <p className="text-[10px] font-semibold uppercase tracking-wide text-[#758078]">Pay to admin UPI ID</p>
+                <p className="text-[10px] font-semibold uppercase tracking-wide text-[#758078]">UPI ID</p>
                 <p className="mt-1 break-all text-sm font-semibold text-[#29352f]">{UPI_ID}</p>
               </div>
               <button
@@ -182,9 +162,6 @@ export default function BookingPaymentCard({ booking, onUpdated }) {
                 <Copy size={14} /> {copied ? "Copied" : "Copy UPI ID"}
               </button>
             </div>
-            <p className="mt-3 text-xs leading-5 text-[#758078]">
-              Choose an app installed on your phone. If it does not open, use another option or copy the UPI ID. Confirm the amount is exactly {money(booking.online_intended)} before paying. This is a manual transfer, not a payment gateway.
-            </p>
           </div>
 
           {status === "action_required" && booking.paymentSubmission?.admin_note && (
@@ -217,7 +194,7 @@ export default function BookingPaymentCard({ booking, onUpdated }) {
               {busy ? "Submitting…" : "I have paid — submit for verification"}
             </button>
             <p className="mt-2 text-center text-[11px] leading-5 text-[#758078]">
-              Submitting this report does not verify payment or confirm your stay. The host can respond only after admin verification.
+              Your stay is confirmed after admin verification and host approval.
             </p>
           </form>
         </>
